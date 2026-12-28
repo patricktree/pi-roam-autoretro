@@ -1,0 +1,37 @@
+# Says in an issue when Matt Pocock changed a skill this plugin ships. Taking the change stays a person's decision.
+name: Upstream skills
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.15.1
+      - run: node scripts/skills.mjs update
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A new commit alone is no news: only a changed file is.
+          if git diff --quiet -- vendor/mattpocock-skills/LICENSE vendor/mattpocock-skills/skills; then exit 0; fi
+          title="Matt Pocock's skills changed upstream"
+          if [ -n "$(gh issue list --state open --search "$title in:title" --json number --jq '.[].number')" ]; then exit 0; fi
+          {
+            echo 'Run `npm run skills:update`, read the diff, run the tests, and release.'
+            echo
+            echo '```diff'
+            git diff -- vendor/mattpocock-skills/LICENSE vendor/mattpocock-skills/skills | head -c 50000
+            echo '```'
+          } > body.md
+          gh issue create --title "$title" --body-file body.md

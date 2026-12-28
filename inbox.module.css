@@ -1,0 +1,119 @@
+.inbox,
+.group,
+.sheet {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+}
+
+.inbox {
+	gap: var(--semantic-dimension-space-padding-x-large);
+	padding-block-end: var(--semantic-dimension-space-padding-x-large);
+}
+
+.group {
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.heading {
+	align-items: center;
+	color: var(--semantic-color-text-primary);
+	display: flex;
+	font: var(--semantic-typography-heading-app-6);
+	gap: var(--semantic-dimension-space-gap-small);
+	margin: 0;
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}
+
+.count {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
+.buttonName {
+	display: flex;
+	flex: 1;
+	justify-content: space-between;
+}
+
+.fold {
+	align-self: flex-start;
+}
+
+.quiet {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}
+
+.bar {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}
+
+/* The acts wrap below the text where a narrow pane leaves them no room beside it. */
+.row {
+	align-items: center;
+	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-block-end: var(--semantic-dimension-space-gap-small);
+}
+
+.open {
+	background: none;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	color: inherit;
+	display: flex;
+	flex: 1 1 18rem;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	min-inline-size: 0;
+	padding: var(--semantic-dimension-space-padding-small);
+	text-align: start;
+}
+
+.open:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.open:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-ring);
+}
+
+.name {
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	overflow-wrap: anywhere;
+}
+
+.facts {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	overflow-wrap: anywhere;
+}
+
+.acts {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}
+
+.sheet {
+	gap: var(--semantic-dimension-space-gap-medium);
+}
+
+.text {
+	overflow-wrap: anywhere;
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	-webkit-user-select: text;
+	user-select: text;
+}
