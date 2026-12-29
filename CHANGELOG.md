@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.1]
+
+### Fixed
+
+- Retros showed twice in the sidebar. One entry is left, and it carries the count.
+
 ## [0.2.0]
 
 ### Added

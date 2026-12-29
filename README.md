@@ -9,7 +9,7 @@ Archive a session with a retrospective. Its agent reviews what went wrong and wh
 ## For people
 
 1. **Archive & Retrospect.** Choose it in a session's `⋯` menu instead of Archive. The session's agent writes the retrospective, saves it, and only then archives the session. You can go on elsewhere meanwhile.
-2. **Digest.** Open **Retros** in the sidebar. Once a few reports wait, press **Digest**: a Private session reads them all, merges what has the same cause, and ranks it. Then it archives itself.
+2. **Digest.** Open **Retros** in the sidebar, which shows how much waits. (Not there? The switch at the sidebar's foot hides things.) Once a few reports wait, press **Digest**: a Private session reads them all, merges what has the same cause, and ranks it. Then it archives itself.
 3. **Decide.** Each finding says what to change, where, and how many retros reported it.
    - **Keep watching** hides it until another retro reports it. Choose this once you fixed it, too: if it comes back, you hear of it.
    - **Dismiss** hides it for good. Later digests don't raise it again.

@@ -4,13 +4,13 @@
 import { contribute, defineFacet, sessionOf, Translations } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { AutoAwesomeIcon, CheckRow, thingPage } from "@earendil-works/pi-roam/v1/web";
-import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
+import { CodingRailActions, CodingRailRows } from "@earendil-works/pi-roam/v1/web/coding";
 import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
 import { AUTORETRO_TOOLS, AutoretroToolsKind, InboxKind, InboxView, Retros } from "./contract.ts";
 import { Inbox } from "./inbox.tsx";
 import { messages } from "./messages.ts";
 import { autoretroPlugin } from "./plugin.ts";
-import { RetrosButton } from "./retros-button.tsx";
+import { WaitingCount } from "./waiting-count.tsx";
 
 export default defineFacet((host, self) => {
 	// The menu's item calls the server from outside a component: its object holds the retros for it.
@@ -30,9 +30,8 @@ export default defineFacet((host, self) => {
 			},
 		]);
 	});
-	self.contribute(CodingRailSections, [
-		{ slot: "header", part: autoretroPlugin.id("retros"), order: 5, component: RetrosButton },
-	]);
+	// Pi Roam lists the inbox among Global's things by itself: its row only gains the count.
+	self.contribute(CodingRailRows, [{ kind: InboxKind.name, line: WaitingCount }]);
 	thingPage(self, InboxKind, {
 		title: messages.message("title"),
 		icon: AutoAwesomeIcon,

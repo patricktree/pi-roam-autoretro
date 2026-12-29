@@ -114,9 +114,13 @@ it("archives with a retro, digests, and takes decisions", async (test) => {
 			// Archived once its report is saved: it leaves the sidebar.
 			await browser.wait(`${row(name)} === undefined`);
 		}
-		await browser.wait('document.querySelector("[data-autoretro-open]")?.textContent.includes("2")');
+		await browser.wait('document.querySelector("[data-autoretro-waiting]")?.textContent === "2"');
 
-		await browser.click("[data-autoretro-open]");
+		// One entry in the sidebar, and it opens the inbox.
+		const entries =
+			'[...document.querySelectorAll("a, button")].filter((each) => each.textContent.trim() === "Retros").length';
+		assert.equal(await browser.evaluate(entries), 1);
+		await browser.click("[data-coding-thing]");
 		await browser.wait('document.querySelectorAll("[data-autoretro-report]").length === 2');
 		await browser.wait('document.querySelector("[data-autoretro-digest]:not([disabled])") !== null');
 		await shot("reports");
@@ -138,7 +142,7 @@ it("archives with a retro, digests, and takes decisions", async (test) => {
 		// Dismiss the mild one: it folds away, the others stay.
 		await browser.click('[data-severity="low"] [data-autoretro-dismiss]');
 		await browser.wait('document.querySelectorAll("[data-autoretro-finding]").length === 2');
-		await browser.wait('document.querySelector("[data-autoretro-open]").textContent.includes("2")');
+		await browser.wait('document.querySelector("[data-autoretro-waiting]")?.textContent === "2"');
 
 		// A report, from the folded ones.
 		await browser.evaluate(

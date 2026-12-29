@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "patricktree.autoretro",
-	"version": "0.2.0",
+	"version": "0.2.1",
 	"title": "Autoretro",
 	"description": "Archive a session with a retrospective: Matt Pocock's unmodified retro skill reviews the session, its report lands in your inbox, and a digest turns many reports into a ranked list of findings.",
 	"icon": "auto_awesome",

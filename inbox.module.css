@@ -31,12 +31,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-.buttonName {
-	display: flex;
-	flex: 1;
-	justify-content: space-between;
-}
-
 .fold {
 	align-self: flex-start;
 }
