@@ -115,7 +115,7 @@ export const DIGEST_MAX = 40;
 
 /** The calling person's own retros. Who that is comes from their sign-in, never from a parameter. */
 export const Retros = autoretroPlugin.remote("retros", {
-	version: 1,
+	version: 2, // a retrospective without the archive
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
@@ -130,8 +130,11 @@ export const Retros = autoretroPlugin.remote("retros", {
 		findings: listOf(FindingRow),
 	},
 	methods: {
-		/** Asks session `session`'s agent for a retrospective; it archives the session once the report is saved. */
-		start: method(obj({ session: SessionId })),
+		/**
+		 * Asks session `session`'s agent for a retrospective. With `archive` it writes it itself and archives the session
+		 * once it is saved; without, a copy of the conversation writes it and the session goes on.
+		 */
+		start: method(obj({ session: SessionId, archive: bool() })),
 		/** Starts a digest of the reports that wait, in a Private session of its own on `model`. */
 		digest: method(obj({ model: opt(ModelChoice) }), obj({ session: SessionId })),
 		/** Gives up the digest running now: its reports wait again, and it can save nothing. */

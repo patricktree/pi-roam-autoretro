@@ -20,7 +20,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { callerKey, makeWorkspace, ServerRuntime, SessionAccess, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { DIGEST_REQUEST, RETRO_REQUEST } from "./brief.ts";
+import { ARCHIVE_REQUEST, DIGEST_REQUEST, FORK_REQUEST } from "./brief.ts";
 import { Retros } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { RetroStore } from "./store.ts";
@@ -47,12 +47,13 @@ export function serveRetros(host: FacetHost<PiRoamPrincipal>): void {
 				digesting: self.derive([digests], ([{ rows }]) => rows[0]?.session ?? null),
 				reports: self.list("reports", [[store.reports.ofPerson, { person }]]).value,
 				findings: self.list("findings", [[store.findings.ofPerson, { person }]]).value,
-				start: async ({ session }, ctx) => {
+				start: async ({ session, archive }, ctx) => {
 					await maySend(session, principal, ctx);
 					const sessionName = await runtime.value.host.root((root) => nameOf(session, root), ctx);
 					const { report } = await store.begin({ person, session, sessionName }, ctx);
 					try {
-						await ask(runtime.value.host, session, principal, RETRO_REQUEST, report, ctx);
+						const request = archive ? ARCHIVE_REQUEST : FORK_REQUEST;
+						await ask(runtime.value.host, session, principal, request, report, ctx);
 					} catch (error) {
 						await store.remove({ person, report }, ctx);
 						throw error;

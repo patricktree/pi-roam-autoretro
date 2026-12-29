@@ -8,6 +8,8 @@ import { autoretroPlugin } from "./plugin.ts";
 /** A report as a digest sees it before it reads it. */
 export const DigestReport = obj({
 	report: ReportId,
+	/** Two reports of one session are one place where a thing happened. */
+	session: SessionId,
 	sessionName: str(),
 	folder: str(),
 	candidates: int({ min: 0 }),
@@ -25,10 +27,16 @@ export const KnownFinding = obj({
 	reports: int({ min: 0 }),
 });
 
-/** What session `session` was asked for: nothing, a retrospective of itself, or a digest of reports. */
+/** An earlier report of the same session, so that the next one says only what is new. */
+export const EarlierReport = obj({ endedAt: EpochMs, text: str() });
+
+/**
+ * What session `session` was asked for: nothing, a retrospective of itself (`request`: the newest one asked for;
+ * `earlier`: what those who ask have of it already, the newest first), or a digest of reports.
+ */
 export const Task = union([
 	obj({ kind: lit("none") }),
-	obj({ kind: lit("retro") }),
+	obj({ kind: lit("retro"), request: ReportId, earlier: arr(EarlierReport) }),
 	obj({ kind: lit("digest"), reports: arr(DigestReport) }),
 ]);
 
@@ -54,7 +62,7 @@ export const DIGESTED = {
 
 /** Session `session`'s desk, for its own worker: it reaches only what a person asked that session for. */
 export const Desk = autoretroPlugin.remote("desk", {
-	version: 1,
+	version: 2, // earlier reports, and saving one request's
 	params: { session: SessionId },
 	hostAddress: () => Server(),
 	admission: obj({}),
@@ -64,8 +72,14 @@ export const Desk = autoretroPlugin.remote("desk", {
 		report: method(obj({ report: ReportId }), obj({ text: str() })),
 		/** Every known finding of the person whose digest runs here. */
 		findings: method(obj({}), arr(KnownFinding)),
+		/** Saves a report: for request `request` alone, or for everybody who waits for one of this session. */
 		saveReport: method(
-			obj({ report: str({ min: 1, max: REPORT_MAX }), candidates: int({ min: 0, max: 200 }), folder: str() }),
+			obj({
+				request: opt(ReportId),
+				report: str({ min: 1, max: REPORT_MAX }),
+				candidates: int({ min: 0, max: 200 }),
+				folder: str(),
+			}),
 		),
 		saveDigest: method(obj(DIGESTED)),
 	},

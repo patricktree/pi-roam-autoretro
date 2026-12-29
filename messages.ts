@@ -4,18 +4,19 @@ import { autoretroPlugin } from "./plugin.ts";
 
 export const messages = autoretroPlugin.messages({
 	en: {
+		retro: "Retrospect",
 		archiveAndRetro: "Archive & Retrospect",
 		title: "Retros",
 		waiting: (count: number) => `${count} waiting`,
-		subtitle: "What your archived sessions suggest you improve. Only you see this.",
+		subtitle: "What your sessions suggest you improve. Only you see this.",
 		loading: "Loading…",
-		empty: "No retros yet. Open a session's ⋯ menu and choose Archive & Retrospect.",
+		empty: "No retros yet. Open a session's ⋯ menu and choose Retrospect or Archive & Retrospect.",
 
 		findings: "Findings",
 		noFindings: "No open findings.",
 		watching: "Watching",
 		dismissed: "Dismissed",
-		seen: (count: number) => (count === 1 ? "seen once" : `seen in ${count} retros`),
+		seen: (count: number) => (count === 1 ? "seen in 1 session" : `seen in ${count} sessions`),
 		cameBack: "came back",
 		high: "High",
 		medium: "Medium",

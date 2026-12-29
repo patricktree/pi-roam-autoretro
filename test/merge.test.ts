@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
-import type { FindingId, FindingRow, ReportId } from "../contract.ts";
-import { merged, ranked } from "../merge.ts";
+import type { FindingId, FindingRow, ReportId, ReportRow } from "../contract.ts";
+import { merged, ranked, sessionsOf } from "../merge.ts";
 
 const report = (id: string) => id as ReportId;
 const at = (time: number) => time as EpochMs;
@@ -50,7 +50,13 @@ it("ranks by severity, then by how many reports have it", () => {
 	const severe = finding({ title: "severe", severity: "high" });
 	const mild = finding({ title: "mild", severity: "low", reports: ["a", "b", "c"].map(report) });
 	assert.deepEqual(
-		ranked([mild, once, often, severe]).map(({ title }) => title),
+		ranked([mild, once, often, severe], []).map(({ title }) => title),
 		["severe", "often", "once", "mild"],
 	);
+});
+
+it("counts a session with two reports once, and a removed report for itself", () => {
+	const of = (id: string, session: string) => ({ report: report(id), session }) as ReportRow;
+	const seen = finding({ reports: ["a", "b", "c", "gone"].map(report) });
+	assert.equal(sessionsOf(seen, [of("a", "one"), of("b", "one"), of("c", "two")]), 3);
 });

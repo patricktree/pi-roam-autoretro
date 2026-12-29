@@ -2,7 +2,7 @@
 // finding stays dismissed, and a watched one opens again only when a report has it that didn't before.
 
 import type { EpochMs, Static } from "@earendil-works/pi-roam/v1";
-import type { FindingRow } from "./contract.ts";
+import type { FindingRow, ReportRow } from "./contract.ts";
 import type { FoundAgain } from "./own.ts";
 
 /** What a known finding is after a digest found it again as `given`, at `now`. */
@@ -22,10 +22,19 @@ export function merged(known: FindingRow, given: Static<typeof FoundAgain>, now:
 
 const WEIGHT = { high: 0, medium: 1, low: 2 } as const;
 
-/** Findings by what to do first: the severe before the mild, then those most reports have, then the latest changed. */
-export function ranked(findings: readonly FindingRow[]): FindingRow[] {
+/**
+ * In how many sessions a finding was seen: a session with two reports counts once. A report that was removed says no
+ * more which session it was of, and counts for itself.
+ */
+export function sessionsOf({ reports: had }: FindingRow, reports: readonly ReportRow[]): number {
+	const of = new Map(reports.map(({ report, session }) => [report, session] as const));
+	return new Set<string>(had.map((report) => of.get(report) ?? report)).size;
+}
+
+/** Findings by what to do first: the severe before the mild, then those of most sessions, then the latest changed. */
+export function ranked(findings: readonly FindingRow[], reports: readonly ReportRow[]): FindingRow[] {
+	const seen = new Map(findings.map((row) => [row, sessionsOf(row, reports)] as const));
 	return [...findings].sort(
-		(a, b) =>
-			WEIGHT[a.severity] - WEIGHT[b.severity] || b.reports.length - a.reports.length || b.updatedAt - a.updatedAt,
+		(a, b) => WEIGHT[a.severity] - WEIGHT[b.severity] || seen.get(b)! - seen.get(a)! || b.updatedAt - a.updatedAt,
 	);
 }

@@ -17,6 +17,7 @@ import {
 	NO_TIME,
 	nul,
 	obj,
+	opt,
 	PersonId,
 	type PiRoamPrincipal,
 	queries,
@@ -119,7 +120,9 @@ export const RetroStore = autoretroPlugin.local("store", {
 		task: method(obj({ session: SessionId }), Task),
 		/** A report that the digest of `session` took. */
 		digestReport: method(obj({ session: SessionId, report: ReportId }), obj({ text: str() })),
-		saveReport: method(obj({ session: SessionId, report: str(), candidates: int(), folder: str() })),
+		saveReport: method(
+			obj({ session: SessionId, request: opt(ReportId), report: str(), candidates: int(), folder: str() }),
+		),
 		known: method(obj({ session: SessionId }), arr(KnownFinding)),
 		saveDigest: method(obj({ session: SessionId, ...DIGESTED })),
 		forgetSession: method(obj({ session: SessionId })),
@@ -132,6 +135,9 @@ const gone = () => invalid("args", "autoretro: not here any more", { message: me
 
 /** How many rows a person's findings or reports are read at a time in a transaction. */
 const PAGE = 500;
+
+/** The most earlier reports of a session its next retrospective sees. */
+const EARLIER_MAX = 10;
 
 export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(RetroStore, (_params, self) => {
@@ -149,6 +155,10 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			query(Reports)
 				.where((row) => and(eq(row.session, session), eq(row.state, "running")))
 				.orderBy((row) => row.report, "asc");
+		const savedIn = (session: SessionId, state: "ready" | "digested") =>
+			query(Reports)
+				.where((row) => and(eq(row.session, session), eq(row.state, state)))
+				.orderBy((row) => row.report, "desc");
 		const digestsOf = (person: PersonId) =>
 			query(Digests)
 				.where((row) => eq(row.person, person))
@@ -284,17 +294,26 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			task: ({ session }, ctx) =>
 				run(async (tx) => {
 					const digest = await tx.get(digests, { session });
-					if (digest === undefined)
-						return (await tx.page(reports, runningIn(session), 1)).items.length > 0
-							? { kind: "retro" as const }
-							: { kind: "none" as const };
+					if (digest === undefined) {
+						const asked = (await tx.page(reports, runningIn(session), PAGE)).items;
+						const newest = asked.at(-1);
+						if (newest === undefined) return { kind: "none" as const };
+						// Only what those who ask have themselves: another person's reports are theirs alone.
+						const people = new Set(asked.map(({ person }) => person));
+						const earlier = [];
+						for (const state of ["ready", "digested"] as const)
+							for (const row of (await tx.page(reports, savedIn(session, state), EARLIER_MAX)).items)
+								if (people.has(row.person)) earlier.push({ endedAt: row.endedAt, text: row.text });
+						earlier.sort((a, b) => b.endedAt - a.endedAt);
+						return { kind: "retro" as const, request: newest.report, earlier: earlier.slice(0, EARLIER_MAX) };
+					}
 					const taken = [];
 					for (const report of digest.reports) {
 						const row = await tx.get(reports, { report });
 						// Removed by its person meanwhile.
 						if (row === undefined) continue;
-						const { sessionName, folder, candidates, endedAt } = row;
-						taken.push({ report, sessionName, folder, candidates, endedAt });
+						const { session: of, sessionName, folder, candidates, endedAt } = row;
+						taken.push({ report, session: of, sessionName, folder, candidates, endedAt });
 					}
 					return { kind: "digest" as const, reports: taken };
 				}, ctx),
@@ -320,10 +339,12 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						throw invalid("args", `autoretro: ${report} is no report of this digest: \`brief\` lists them`);
 					return { text: (await reportOf(tx, digest.person, report)).text };
 				}, ctx),
-			saveReport: ({ session, report: text, candidates, folder }, ctx) =>
+			saveReport: ({ session, request, report: text, candidates, folder }, ctx) =>
 				run(async (tx) => {
-					// Everybody who asked for it while it ran gets it.
-					const asked = (await tx.page(reports, runningIn(session), PAGE)).items;
+					// Everybody who asked for it while it ran gets it, unless it is one request's alone.
+					const asked = (await tx.page(reports, runningIn(session), PAGE)).items.filter(
+						(row) => request === undefined || row.report === request,
+					);
 					if (asked.length === 0)
 						throw invalid(
 							"args",

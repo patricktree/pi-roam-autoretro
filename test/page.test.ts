@@ -64,7 +64,7 @@ it("archives with a retro, digests, and takes decisions", async (test) => {
 		// Every session's model answers from the start: it does what the brief asks for, as an agent does.
 		const work = script(`const brief = await ${TOOLS}brief({});
 			if (brief.startsWith("# Retrospective")) {
-				await ${TOOLS}save_report({ report: ${JSON.stringify(REPORT)}, candidates: 1 });
+				await ${TOOLS}save_report({ report: ${JSON.stringify(REPORT)} });
 				return await tools.pi__sessions__session__archive({});
 			}
 			const reports = JSON.parse(brief.split("<reports>")[1].split("</reports>")[0]).map(({ report }) => report);
@@ -106,6 +106,7 @@ it("archives with a retro, digests, and takes decisions", async (test) => {
 			);
 			const mine = actions.indexOf("patricktree.autoretro.archive-and-retro");
 			assert.match(actions[mine + 1]!, /archive/);
+			assert.equal(actions[mine - 1], "patricktree.autoretro.retro");
 			if (at === 0) {
 				await browser.settled(item);
 				await shot("menu");

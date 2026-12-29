@@ -32,7 +32,7 @@ import {
 	Retros,
 } from "./contract.ts";
 import styles from "./inbox.module.css";
-import { ranked } from "./merge.ts";
+import { ranked, sessionsOf } from "./merge.ts";
 import { messages } from "./messages.ts";
 
 const NO_PARAMS = {} as const;
@@ -77,7 +77,11 @@ function Contents({ held, workspace }: { readonly held: Mine; readonly workspace
 	const reports = held.data.reports.rows;
 	const findings = held.data.findings.rows;
 	if (reports.length === 0 && findings.length === 0) return <Text className={styles.quiet}>{t("empty")}</Text>;
-	const having = (status: FindingStatus) => ranked(findings.filter((row) => row.status === status));
+	const having = (status: FindingStatus) =>
+		ranked(
+			findings.filter((row) => row.status === status),
+			reports,
+		);
 	const running = reports.filter((row) => row.state === "running");
 	const ready = reports.filter((row) => row.state === "ready");
 	const digested = reports.filter((row) => row.state === "digested");
@@ -89,6 +93,7 @@ function Contents({ held, workspace }: { readonly held: Mine; readonly workspace
 				key={row.finding}
 				onOpen={() => show({ kind: "finding", finding: row.finding })}
 				row={row}
+				sessions={sessionsOf(row, reports)}
 			/>
 		));
 	const reportRows = (rows: readonly ReportRow[]) =>
@@ -247,14 +252,16 @@ function DigestBar({
 function FindingLine({
 	row,
 	held,
+	sessions,
 	onOpen,
 }: {
 	readonly row: FindingRow;
 	readonly held: Mine;
+	readonly sessions: number;
 	readonly onOpen: () => void;
 }) {
 	const { t } = useMessages(messages);
-	const facts = [t(row.severity), row.area, t("seen", row.reports.length), row.where];
+	const facts = [t(row.severity), row.area, t("seen", sessions), row.where];
 	if (row.cameBack) facts.unshift(t("cameBack"));
 	return (
 		<div className={styles.row} data-autoretro-finding={row.finding} data-severity={row.severity}>
@@ -351,7 +358,7 @@ function FindingSheet({
 				<div className={styles.text}>
 					<Markdown text={row.proposal} />
 				</div>
-				<Text className={styles.quiet}>{`${t("evidence")}: ${from.join(", ")}`}</Text>
+				<Text className={styles.quiet}>{`${t("evidence")}: ${[...new Set(from)].join(", ")}`}</Text>
 				<Decide held={held} row={row} />
 			</div>
 		</SheetFrame>
