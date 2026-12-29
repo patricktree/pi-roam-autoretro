@@ -4,7 +4,6 @@
 
 import { agentTool, type Static } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { SubagentToolsKind } from "@earendil-works/pi-roam/v1/subagents";
 import { AutoretroToolsKind } from "./contract.ts";
 import type { Task } from "./own.ts";
 import { SKILL_FILES } from "./skills.generated.ts";
@@ -12,32 +11,10 @@ import { SKILL_FILES } from "./skills.generated.ts";
 const tool = (name: string) => agentTool(AutoretroToolsKind.name, name);
 const ARCHIVE = agentTool(SessionWorkspace.name, "archive");
 
-const SPAWN = agentTool(SubagentToolsKind.name, "spawn");
-
 /** The message Archive & Retrospect sends to a session's agent. */
 export const ARCHIVE_REQUEST =
 	"Archive & Retrospect: write a retrospective of this session, save it, then archive this session. " +
 	`In a script, \`return await tools.${tool("brief")}({})\` tells you how.`;
-
-/**
- * What Retrospect has a session's agent run: a copy of the conversation writes the report, and neither the skills nor
- * the report pass through this conversation. The copy answers in plain text, as a reply schema would give it a tool the
- * original lacks, and a request with other tools may miss the prompt cache.
- */
-export const FORK_SCRIPT = `if (!("${SPAWN}" in tools)) throw new Error("Subagents are switched off here, and Retrospect needs them");
-const { request, name, task } = await tools.${tool("brief")}({ copy: true });
-const { text, error } = await tools.${SPAWN}({ name, task, context: "fork", once: true });
-if (error) throw new Error(error);
-return await tools.${tool("save-report")}({ request, report: text });`;
-
-/** The message Retrospect sends to a session's agent. */
-export const FORK_REQUEST = `Retrospect: have a copy of this conversation write a retrospective, and go on here afterwards. Run exactly this script:
-
-\`\`\`js
-${FORK_SCRIPT}
-\`\`\`
-
-Then answer with one sentence. If it fails, say what failed; don't write the retrospective yourself.`;
 
 /** The message Digest sends to the session it made. */
 export const DIGEST_REQUEST = `Digest my retros into findings, then archive this session. In a script, \`return await tools.${tool("brief")}({})\` tells you how.`;
@@ -118,7 +95,7 @@ export function copyBrief(task: Retro): string {
 	return retro(
 		task,
 		'If its start was compacted, read the original with `tools.pi__context__tools__read({ mode: "range", from: 1 })`, page by page. In a copy, `search` finds nothing of it.',
-		`You are a copy of this session's conversation, made for this report alone: the session goes on without you, so take up none of its open work. Your final answer is the report, and nothing else: no greeting, no summary around it. It is saved as it is.`,
+		`A person chose Retrospect for this session. You are a copy of its conversation, made for this report alone: the session goes on without you, so take up none of its open work. Your final answer is the report, and nothing else: no greeting, no summary around it. It is saved as it is.`,
 	);
 }
 

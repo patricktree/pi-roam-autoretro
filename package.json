@@ -1,6 +1,6 @@
 {
 	"name": "pi-roam-autoretro",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"description": "Have a session look back at itself: Matt Pocock's unmodified retro skill reviews the session, its report lands in your inbox, and a digest turns many reports into a ranked list of findings.",
 	"keywords": [
 		"pi-roam-plugin"

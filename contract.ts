@@ -41,10 +41,10 @@ export const FindingId = str<FindingId>();
 export const REPORT_MAX = 60_000;
 
 /**
- * Where a report stands: its session's agent still writes it (`running`), it waits for a digest (`ready`), or it needs
+ * Where a report stands: its session's agent still writes it (`running`), it failed (its text says why), it waits for a digest (`ready`), or it needs
  * none any more (`digested`: a digest took it, or it found nothing to improve).
  */
-export const ReportState = oneOf("running", "ready", "digested");
+export const ReportState = oneOf("running", "failed", "ready", "digested");
 /** Where a report stands (see `ReportState`). */
 export type ReportState = Static<typeof ReportState>;
 
@@ -115,7 +115,7 @@ export const DIGEST_MAX = 40;
 
 /** The calling person's own retros. Who that is comes from their sign-in, never from a parameter. */
 export const Retros = autoretroPlugin.remote("retros", {
-	version: 2, // a retrospective without the archive
+	version: 3, // a report that failed
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
@@ -132,7 +132,7 @@ export const Retros = autoretroPlugin.remote("retros", {
 	methods: {
 		/**
 		 * Asks session `session`'s agent for a retrospective. With `archive` it writes it itself and archives the session
-		 * once it is saved; without, a copy of the conversation writes it and the session goes on.
+		 * once it is saved; without, a copy of the conversation writes it, and the session and its agent take no part.
 		 */
 		start: method(obj({ session: SessionId, archive: bool() })),
 		/** Starts a digest of the reports that wait, in a Private session of its own on `model`. */

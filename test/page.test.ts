@@ -110,6 +110,9 @@ it("archives with a retro, digests, and takes decisions", async (test) => {
 			if (at === 0) {
 				await browser.settled(item);
 				await shot("menu");
+				// Nothing is said in it yet: Retrospect says so, and the menu stays.
+				await browser.click('[data-coding-action="patricktree.autoretro.retro"]');
+				await browser.wait('document.body.textContent.includes("Nothing is finished in this session yet")');
 			}
 			await browser.click(item);
 			// Archived once its report is saved: it leaves the sidebar.

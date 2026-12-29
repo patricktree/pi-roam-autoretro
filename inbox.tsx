@@ -84,6 +84,7 @@ function Contents({ held, workspace }: { readonly held: Mine; readonly workspace
 		);
 	const running = reports.filter((row) => row.state === "running");
 	const ready = reports.filter((row) => row.state === "ready");
+	const failed = reports.filter((row) => row.state === "failed");
 	const digested = reports.filter((row) => row.state === "digested");
 	const open = having("open");
 	const findingRows = (rows: readonly FindingRow[]) =>
@@ -114,6 +115,11 @@ function Contents({ held, workspace }: { readonly held: Mine; readonly workspace
 			{running.length === 0 ? null : (
 				<Group count={running.length} title={t("running")}>
 					{reportRows(running)}
+				</Group>
+			)}
+			{failed.length === 0 ? null : (
+				<Group count={failed.length} title={t("failed")}>
+					{reportRows(failed)}
 				</Group>
 			)}
 			<Fold rows={having("watching")} title={t("watching")}>
@@ -326,7 +332,11 @@ function ReportLine({ row, onOpen }: { readonly row: ReportRow; readonly onOpen:
 			<button className={styles.open} onClick={onOpen} type="button">
 				<span className={styles.name}>{row.sessionName}</span>
 				<span className={styles.facts}>
-					{running ? t(late ? "lateReport" : "runningReport") : t("candidates", row.candidates)}
+					{running
+						? t(late ? "lateReport" : "runningReport")
+						: row.state === "failed"
+							? t("failedReport")
+							: t("candidates", row.candidates)}
 					{" · "}
 					<TimeAgo at={running ? row.startedAt : row.endedAt} />
 					{folder === "" ? null : ` · ${folder}`}
@@ -391,7 +401,13 @@ function ReportSheet({
 	return (
 		<SheetFrame onClose={onClose} title={row.sessionName}>
 			<div className={styles.sheet} data-autoretro-sheet="">
-				<Text className={styles.quiet}>{running ? t("runningReport") : t("candidates", row.candidates)}</Text>
+				<Text className={styles.quiet}>
+					{running
+						? t("runningReport")
+						: row.state === "failed"
+							? t("failedReport")
+							: t("candidates", row.candidates)}
+				</Text>
 				{text === undefined ? null : (
 					<div className={styles.text}>
 						<Markdown text={text} />

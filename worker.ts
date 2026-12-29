@@ -1,20 +1,7 @@
 // The agents' tools: what a person asked this session for (`brief`), a digest's reports, and saving either result. The
 // server answers for this session's own request only.
 
-import {
-	agentTool,
-	arr,
-	bool,
-	contribute,
-	defineFacet,
-	described,
-	invalid,
-	lit,
-	obj,
-	opt,
-	str,
-	union,
-} from "@earendil-works/pi-roam/v1";
+import { agentTool, arr, contribute, defineFacet, described, lit, obj, str } from "@earendil-works/pi-roam/v1";
 import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import {
@@ -24,12 +11,14 @@ import {
 	switchedTools,
 	switchesTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { archiveBrief, copyBrief, digestBrief, headings } from "./brief.ts";
+import { archiveBrief, digestBrief, headings } from "./brief.ts";
 import { AUTORETRO_TOOLS, AutoretroToolsKind, REPORT_MAX, ReportId } from "./contract.ts";
+import { serveCopies } from "./copies.ts";
 import { Desk, DIGESTED, KnownFinding } from "./own.ts";
 import { autoretroPlugin } from "./plugin.ts";
 
 export default defineFacet((host) => {
+	serveCopies(host);
 	// Registries are read from an object's `self`.
 	contribute(host, autoretroPlugin.id("agent"), (part) => {
 		const { session } = part.registry(WorkerRuntime).value;
@@ -40,19 +29,12 @@ export default defineFacet((host) => {
 			scope: "main",
 			description:
 				"What a person asked this session for with Archive & Retrospect or Digest, and how to do it, as text. Return it " +
-				"from the script whole and read it first. `copy`: what Retrospect's script gives a copy of this conversation.",
-			parameters: obj({ copy: opt(bool()) }),
-			structuredOutputSchema: union([str(), obj({ request: ReportId, name: str(), task: str() })]),
+				"from the script whole and read it first.",
+			parameters: obj({}),
+			structuredOutputSchema: str(),
 			replay: "safe",
-			execute: async ({ copy }, _api, context) => {
+			execute: async (_args, _api, context) => {
 				const task = await chord(async (ctx) => (await ctx.get(Desk, { session })).task({}, ctx), context);
-				if (copy === true) {
-					if (task.kind !== "retro")
-						throw invalid("args", "autoretro: nobody waits for a retrospective of this session any more");
-					// Its own name each time: one that failed may still stand.
-					const name = `retro ${task.request.slice(-6)}`;
-					return answered({ request: task.request, name, task: copyBrief(task) });
-				}
 				switch (task.kind) {
 					case "none":
 						return answered(
@@ -86,19 +68,14 @@ export default defineFacet((host) => {
 			description: "Saves the retrospective a person asked this session for in their inbox. `brief` first.",
 			parameters: obj({
 				report: described(str({ min: 1, max: REPORT_MAX }), "The report, in Markdown."),
-				request: opt(described(ReportId, "From `brief({ copy: true })`; left out: whoever waits for one here.")),
 			}),
 			structuredOutputSchema: obj({ saved: lit(true) }),
-			execute: async ({ report, request }, api, context) => {
+			execute: async ({ report }, api, context) => {
 				const candidates = headings(report).length;
 				const place = await harness.value?.location(conversationKey(api.conversationId), context);
 				const folder = place?.folder ?? "";
 				await chord(
-					async (ctx) =>
-						(await ctx.get(Desk, { session })).saveReport(
-							{ report, candidates, folder, ...(request === undefined ? {} : { request }) },
-							ctx,
-						),
+					async (ctx) => (await ctx.get(Desk, { session })).saveReport({ report, candidates, folder }, ctx),
 					context,
 				);
 				return answered({ saved: true as const });

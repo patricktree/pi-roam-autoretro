@@ -39,7 +39,6 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView, EntryRecord } from "@earendil-works/pi-roam/v1/web";
-import { FORK_SCRIPT } from "../brief.ts";
 import { type FindingRow, type ReportRow, Retros } from "../contract.ts";
 import { SKILL_FILES } from "../skills.generated.ts";
 import { pluginCopy } from "./plugin-copy.ts";
@@ -264,64 +263,116 @@ describe("Archive & Retrospect", () => {
 
 describe("Retrospect", () => {
 	/**
-	 * One script for both conversations, as the scripted model answers by how many answers it sees and so gives a copy
-	 * what it gives the original: the original runs what Retrospect's message says, the copy, which may spawn nothing,
-	 * reads the original's history from its start.
+	 * One script for both conversations: the scripted model answers by how many answers it sees, so it gives a copy what
+	 * it gives the original. Only the original may spawn; the copy does `copy` instead.
 	 */
-	const EITHER = script(`if ("pi__subagents__tools__spawn" in tools) { ${FORK_SCRIPT} }
-		return JSON.stringify(await tools.pi__context__tools__read({ mode: "range", from: 1, limit: 50 }));`);
+	const inCopy = (copy: string) =>
+		script(`if ("pi__subagents__tools__spawn" in tools) return "in the original"; ${copy}`);
+	const HISTORY = inCopy(
+		'return JSON.stringify(await tools.pi__context__tools__read({ mode: "range", from: 1, limit: 50 }));',
+	);
+	const SLOW = inCopy('return await tools.bash({ command: "sleep 3" });');
 	const FOUND = "## Lint\n\nTurn it on.";
 	const start = (at: SessionId) =>
 		asPerson(owner, (retros, ctx) => retros.start({ session: at, archive: false }, ctx));
-	/** Waits for `count` saved reports of the owner's and gives their texts, the newest first. */
-	const saved = (count: number) =>
+	/** Waits until `count` of the owner's reports ended and gives them with their texts, the newest first. */
+	const ended = (count: number) =>
 		asPerson(owner, async (retros, ctx) => {
 			const { rows } = await until(
 				retros.reports,
 				(list) => list.rows.filter((row) => row.state !== "running").length === count,
 				within(`${count} reports`, ctx),
 			);
-			return Promise.all(rows.map(async ({ report }) => (await retros.read({ report }, ctx)).text));
+			return Promise.all(
+				rows.map(async (row) => ({ ...row, text: (await retros.read({ report: row.report }, ctx)).text })),
+			);
 		});
-
-	it("has a copy write the report, and leaves the session open and its conversation small", async () => {
-		const at = await session("Long one", await model(["Hello.", EITHER, FOUND]));
+	/** Waits for a copy of session `at` that works, and gives its conversation. */
+	const working = (at: SessionId) =>
+		asOwner(async (ctx) => {
+			const { rows } = await until(
+				(await agentOf(at, ctx)).subagents,
+				(list) => list.rows[0]?.run.kind === "busy",
+				within("a working copy", ctx),
+			);
+			return rows[0]!.conversation;
+		});
+	async function talked(name: string, on: ModelChoice): Promise<SessionId> {
+		const at = await session(name, on);
 		await say(at, "Hi.");
 		await answered(at, 1);
+		return at;
+	}
+
+	it("has a copy write the report on the session's model, and leaves the conversation as it was", async () => {
+		const on = await model(["Hello.", FOUND]);
+		const at = await talked("Long one", on);
+		const before = await said(at);
 		await start(at);
-		assert.deepEqual(await saved(1), [FOUND]);
-		await answered(at, 2);
+		const [report] = await ended(1);
+		assert.deepEqual([report!.state, report!.text, report!.candidates], ["ready", FOUND, 1]);
+		const [copy] = await subagents(at);
+		assert.deepEqual([copy!.forked, copy!.model], [true, on]);
+		const copied = await said(at, copy!.conversation);
+		assert.ok(copied.startsWith(before), "knows the conversation, its last answer too");
+		for (const { text } of SKILL_FILES) assert.ok(copied.includes(text.trim()), "the skills, whole");
+		assert.equal(await said(at), before);
 		assert.equal(await archived(at), false);
-		assert.ok(!(await said(at)).includes("# Retrospective of this session"), "no brief");
-		assert.ok(!(await results(at)).includes("Turn it on."), "no report");
-		const copies = await subagents(at);
-		assert.deepEqual(
-			copies.map(({ forked }) => forked),
-			[true],
-		);
-		const copy = await said(at, copies[0]!.conversation);
-		for (const { text } of SKILL_FILES) assert.ok(copy.includes(text.trim()), "the skills, whole");
+	});
+
+	it("lets the session go on while the copy writes, and refuses a second retrospective until then", async () => {
+		const at = await talked("Busy", await model(["Hello.", SLOW, FOUND]));
+		await start(at);
+		await working(at);
+		await say(at, "Meanwhile.");
+		await answered(at, 2);
+		await asPerson(owner, async (retros, ctx) => {
+			assert.equal((await until(retros.reports, () => true, ctx)).rows[0]!.state, "running");
+			await refused(retros.start({ session: at, archive: false }, ctx), "invalid", "runsAlready");
+		});
+		assert.equal((await ended(1))[0]!.text, FOUND);
+	});
+
+	it("goes on after a restart of the server", async () => {
+		const at = await talked("Restarted", await model(["Hello.", SLOW, FOUND]));
+		await start(at);
+		await working(at);
+		t = await t.restart(context);
+		assert.equal((await ended(1))[0]!.text, FOUND);
+		assert.equal((await subagents(at)).length, 1);
+	});
+
+	it("tells the inbox when a person stops the copy", async () => {
+		const at = await talked("Stopped", await model(["Hello.", SLOW, FOUND]));
+		await start(at);
+		const copy = await working(at);
+		await conversation(at, (feed, ctx) => withTicks(feed, "stop")!.abort(ctx), copy);
+		const [report] = await ended(1);
+		assert.deepEqual([report!.state, report!.text], ["failed", "It was stopped."]);
+		await asPerson(owner, async (retros, ctx) => {
+			await until(retros.waiting, (count) => count === 0, within("the count", ctx));
+			await refused(retros.digest({}, ctx), "invalid", "nothingToDigest");
+		});
 	});
 
 	it("shows the next retrospective what the one before found", async () => {
-		const at = await session("Twice", await model(["Hello.", EITHER, FOUND, EITHER, "Nothing new."]));
-		await say(at, "Hi.");
-		await answered(at, 1);
+		const at = await talked("Twice", await model(["Hello.", FOUND]));
 		await start(at);
-		await saved(1);
-		await answered(at, 2);
+		await ended(1);
 		await start(at);
-		assert.deepEqual(await saved(2), ["Nothing new.", FOUND]);
-		await answered(at, 3);
+		await ended(2);
+		await asOwner(async (ctx) =>
+			until((await agentOf(at, ctx)).archivedSubagents, (list) => list.rows.length === 2, within("both", ctx)),
+		);
 		const briefs = await Promise.all((await subagents(at)).map(({ conversation }) => said(at, conversation)));
 		assert.equal(briefs.filter((text) => text.includes("<earlier-report")).length, 1);
 	});
 
 	it("lets the copy read what was compacted", async () => {
-		const at = await session("Compacted", await model(["Hello.", EITHER, FOUND, EITHER, FOUND]));
+		const at = await session("Compacted", await model(["Hello.", HISTORY, FOUND, HISTORY, FOUND]));
 		await say(at, "The secret word is xylophone.");
 		await answered(at, 1);
-		await say(at, "Go on."); // nobody asked for a retrospective: its script fails, and it goes on
+		await say(at, "Go on.");
 		await answered(at, 2);
 		await asOwner(async (ctx) => {
 			const agent = withTicks(await agentOf(at, ctx), "configure")!;
@@ -332,16 +383,16 @@ describe("Retrospect", () => {
 			until(
 				withTicks(feed, "read")!.view,
 				(view) => /pi\.compaction"/.test(JSON.stringify(view)),
-				within("it", ctx),
+				within("the compaction", ctx),
 			),
 		);
 		await start(at);
-		await saved(1);
+		await ended(1);
 		const [copy] = await subagents(at);
 		assert.match(await results(at, copy!.conversation), /secret word is xylophone/);
 	});
 
-	it("saves nothing and says why where subagents are switched off", async () => {
+	it("works where agents may start no subagents, and refuses a session with nothing in it", async () => {
 		await asOwner(async (ctx) => {
 			const things = await ctx.get(ThingsList, { workspace: pi, kind: SubagentToolsKind.name, from: "" });
 			const [row] = (await until(things.list, (list) => list.rows.length > 0, ctx)).rows;
@@ -351,15 +402,14 @@ describe("Retrospect", () => {
 			});
 			await withTicks(kind, "edit")!.set({ enabled: false }, ctx);
 		});
-		const at = await session("Alone", await model(["Hello.", script(FORK_SCRIPT), "It failed."]));
-		await say(at, "Hi.");
-		await answered(at, 1);
-		await start(at);
-		await answered(at, 2);
-		assert.match(await said(at), /Subagents are switched off here/);
-		await asPerson(owner, async (retros, ctx) =>
-			assert.equal((await until(retros.reports, () => true, ctx)).rows[0]?.state, "running"),
-		);
+		const on = await model(["Hello.", FOUND]);
+		const empty = await session("Empty", on);
+		await asPerson(owner, async (retros, ctx) => {
+			await refused(retros.start({ session: empty, archive: false }, ctx), "invalid", "nothingYet");
+			assert.equal((await until(retros.reports, () => true, ctx)).rows.length, 0);
+		});
+		await start(await talked("Alone", on));
+		assert.equal((await ended(1))[0]!.text, FOUND);
 	});
 });
 

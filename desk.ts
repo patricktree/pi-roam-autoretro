@@ -14,10 +14,11 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 		({ session }, _principal, _admitted, self) => {
 			const store = self.get(RetroStore, {});
 			return {
-				task: (_args, ctx) => store.task({ session }, ctx),
+				task: (args, ctx) => store.task({ session, ...args }, ctx),
 				report: ({ report }, ctx) => store.digestReport({ session, report }, ctx),
 				findings: (_args, ctx) => store.known({ session }, ctx),
 				saveReport: (args, ctx) => store.saveReport({ session, ...args }, ctx),
+				failReport: (args, ctx) => store.failReport({ session, ...args }, ctx),
 				saveDigest: (args, ctx) => store.saveDigest({ session, ...args }, ctx),
 			};
 		},

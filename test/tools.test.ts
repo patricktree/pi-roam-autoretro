@@ -2,16 +2,16 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { agentTool, type EpochMs } from "@earendil-works/pi-roam/v1";
-import { archiveBrief, copyBrief, digestBrief, FORK_SCRIPT, headings } from "../brief.ts";
+import { archiveBrief, copyBrief, digestBrief, headings } from "../brief.ts";
 import { AUTORETRO_TOOLS, AutoretroToolsKind, type ReportId } from "../contract.ts";
 
 const RETRO = { kind: "retro" as const, request: "r" as ReportId, earlier: [] };
 
 it("names every tool in a brief, and no other", () => {
-	const told = `${archiveBrief(RETRO)}${FORK_SCRIPT}${digestBrief({ kind: "digest", reports: [] })}`;
+	const told = `${archiveBrief(RETRO)}${digestBrief({ kind: "digest", reports: [] })}`;
 	const prefix = agentTool(AutoretroToolsKind.name, "x").slice(0, -1);
 	const named = new Set([...told.matchAll(new RegExp(`${prefix}(\\w+)`, "g"))].map(([, name]) => name));
-	assert.deepEqual([...named].sort(), [...AUTORETRO_TOOLS].sort());
+	assert.deepEqual([...named].sort(), AUTORETRO_TOOLS.filter((name) => name !== "brief").sort());
 });
 
 it("counts a report's candidates by its headings, not by what its code blocks hold", () => {

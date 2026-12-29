@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0]
+
+### Changed
+
+- Retrospect leaves nothing in the session's conversation and doesn't keep its agent busy: the plugin makes the copy itself, so you can go on right away. It also works where agents may start no subagents.
+- A retrospective that ends without a report says why in the inbox, under Without a report.
+- One Retrospect of yours runs per session at a time.
+
 ## [0.3.0]
 
 ### Added

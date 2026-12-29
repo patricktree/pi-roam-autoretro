@@ -10,7 +10,7 @@ Have a session look back at itself. Its agent reviews what went wrong and what w
 
 1. **Look back.** In a session's `⋯` menu, choose one of two:
    - **Archive & Retrospect**, when you're done with it. The session's agent writes the retrospective, saves it, and only then archives the session. You can go on elsewhere meanwhile.
-   - **Retrospect**, when you want to go on. A copy of the conversation (a subagent) writes it, so neither the skills nor the report fill up your session. Only a short request and its confirmation stay there. The agent is busy until the report is saved.
+   - **Retrospect**, when you want to go on. A copy of the conversation writes it: nothing is added to the session, and you and its agent can go on right away. The copy shows among the session's subagents while it works, where you can watch or stop it.
 2. **Digest.** Open **Retros** in the sidebar, which shows how much waits. (Not there? The switch at the sidebar's foot hides things.) Once a few reports wait, press **Digest**: a Private session reads them all, merges what has the same cause, and ranks it. Then it archives itself.
 3. **Decide.** Each finding says what to change, where, and in how many sessions it was seen.
    - **Keep watching** hides it until another retro reports it. Choose this once you fixed it, too: if it comes back, you hear of it.
@@ -26,8 +26,9 @@ You can look back at a session more than once. The next retrospective sees your 
 
 ### When something goes wrong
 
-- **The retrospective fails or saves nothing:** the session is not archived. Its report stays under **Running**, with a link to the session, and you can ask again.
-- **Retrospect says that subagents are switched off:** it needs them. Switch them on in Settings, **Subagents**, or use Archive & Retrospect.
+- **Archive & Retrospect fails or saves nothing:** the session is not archived. Its report stays under **Running**, with a link to the session, and you can ask again.
+- **A copy fails or you stop it:** the inbox says why, under **Without a report**.
+- **You need to start a Retrospect over:** remove the running one in the inbox first. Its copy goes on until you stop it, but saves nothing.
 - **It found nothing to improve:** that's a good result. The report goes straight to **Digested** and needs no attention.
 - **A digest is stuck:** **Discard this digest**. Its reports wait again.
 
@@ -45,7 +46,7 @@ It needs Pi Roam 1.12 or newer.
 
 - **Your retros are yours alone.** Reports and findings show only to the person who asked for them, as they may quote Private sessions. Pi Roam shows them to nobody else, not even the owner of the Pi (who can read the server's database, as ever). A digest's session is Private; as with every Private session, Admins of the places above it can open it.
 - A report outlives its session: delete a session for good and its saved report stays until you remove it.
-- A retrospective is a message to the session's agent in your name, so you need to be able to write to it (Participant). It runs on that session's model, and costs what a long answer there costs. Retrospect's copy reads the whole conversation once more; what the prompt cache still holds is cheaper.
+- To ask for a retrospective you need to be able to write to the session's agent (Participant). It runs on that session's model, and costs what a long answer there costs. Retrospect's copy reads the whole conversation once more; what the prompt cache still holds is cheaper.
 - A digest runs on the model of Session defaults in Global. To start one, and to open the inbox, you need a role in Global.
 - A digest takes at most 40 reports, the oldest first.
 - Agents get their tools only for this. Switch them off anywhere under Settings, **Autoretro tools**.

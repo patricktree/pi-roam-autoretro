@@ -1,7 +1,20 @@
 // What only this plugin's server and workers share: a session's desk, where its agent reads what it was asked for and
 // saves what it wrote.
 
-import { arr, EpochMs, int, lit, method, obj, opt, Server, SessionId, str, union } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	EpochMs,
+	int,
+	lit,
+	method,
+	obj,
+	opt,
+	Server,
+	Session,
+	SessionId,
+	str,
+	union,
+} from "@earendil-works/pi-roam/v1";
 import { DIGEST_MAX, FINDING, FindingId, FindingStatus, REPORT_MAX, ReportId } from "./contract.ts";
 import { autoretroPlugin } from "./plugin.ts";
 
@@ -62,12 +75,13 @@ export const DIGESTED = {
 
 /** Session `session`'s desk, for its own worker: it reaches only what a person asked that session for. */
 export const Desk = autoretroPlugin.remote("desk", {
-	version: 2, // earlier reports, and saving one request's
+	version: 3, // one request's task, and a failure
 	params: { session: SessionId },
 	hostAddress: () => Server(),
 	admission: obj({}),
 	methods: {
-		task: method(obj({}), Task),
+		/** What was asked for: here, or by retrospective `request` alone. */
+		task: method(obj({ request: opt(ReportId) }), Task),
 		/** A report of the digest running here. */
 		report: method(obj({ report: ReportId }), obj({ text: str() })),
 		/** Every known finding of the person whose digest runs here. */
@@ -81,6 +95,20 @@ export const Desk = autoretroPlugin.remote("desk", {
 				folder: str(),
 			}),
 		),
+		/** Says why retrospective `request` ended without a report. */
+		failReport: method(obj({ request: ReportId, why: str() })),
 		saveDigest: method(obj(DIGESTED)),
+	},
+});
+
+/** Session `session`'s copies, on its worker, for the server alone: it decided who may ask. */
+export const Copies = autoretroPlugin.remote("copies", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: ({ session }) => Session({ session }),
+	admission: obj({}),
+	methods: {
+		/** Has a copy of the main conversation write the report of `request`; answers once the copy is made. */
+		start: method(obj({ request: ReportId })),
 	},
 });

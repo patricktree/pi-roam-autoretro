@@ -39,6 +39,8 @@ export const messages = autoretroPlugin.messages({
 		noModel: "Choose a model in Session defaults first.",
 
 		running: "Running",
+		failed: "Without a report",
+		failedReport: "ended without a report",
 		runningReport: "Retro running",
 		lateReport: "No report yet. Open the session to see why.",
 		digested: "Digested",
@@ -49,6 +51,8 @@ export const messages = autoretroPlugin.messages({
 		onlyPeople: "Only a person has retros.",
 		mayNotSend: "You may not write to this session's agent.",
 		mayNotMake: "You may not make a session in Global, where the digest runs.",
+		nothingYet: "Nothing is finished in this session yet. Try again after the agent's first answer.",
+		runsAlready: "A retro of this session already runs. To start over, remove it in Retros first.",
 		gone: "It isn't here any more.",
 
 		kindTitle: "Autoretro tools",

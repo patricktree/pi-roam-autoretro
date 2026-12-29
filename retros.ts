@@ -20,9 +20,10 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { callerKey, makeWorkspace, ServerRuntime, SessionAccess, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { ARCHIVE_REQUEST, DIGEST_REQUEST, FORK_REQUEST } from "./brief.ts";
+import { ARCHIVE_REQUEST, DIGEST_REQUEST } from "./brief.ts";
 import { Retros } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { Copies } from "./own.ts";
 import { RetroStore } from "./store.ts";
 
 type Person = Extract<PiRoamPrincipal, { readonly kind: "person" }>;
@@ -50,10 +51,14 @@ export function serveRetros(host: FacetHost<PiRoamPrincipal>): void {
 				start: async ({ session, archive }, ctx) => {
 					await maySend(session, principal, ctx);
 					const sessionName = await runtime.value.host.root((root) => nameOf(session, root), ctx);
-					const { report } = await store.begin({ person, session, sessionName }, ctx);
+					const { report } = await store.begin({ person, session, sessionName, alone: !archive }, ctx);
 					try {
-						const request = archive ? ARCHIVE_REQUEST : FORK_REQUEST;
-						await ask(runtime.value.host, session, principal, request, report, ctx);
+						if (archive) await ask(runtime.value.host, session, principal, ARCHIVE_REQUEST, report, ctx);
+						else
+							await runtime.value.host.root(
+								async (root) => (await root.get(Copies, { session })).start({ request: report }, root),
+								ctx,
+							);
 					} catch (error) {
 						await store.remove({ person, report }, ctx);
 						throw error;

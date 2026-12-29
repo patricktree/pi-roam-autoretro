@@ -106,8 +106,11 @@ export const RetroStore = autoretroPlugin.local("store", {
 		reports: queries(ReportRow, { ofPerson: obj(Mine), waiting: obj(Mine) }),
 		findings: queries(FindingRow, { ofPerson: obj(Mine), open: obj(Mine) }),
 		digests: queries(obj({ session: SessionId }), { ofPerson: obj(Mine) }),
-		/** A retrospective asked for; one of the same person still running in that session is taken back. */
-		begin: method(obj({ ...Mine, session: SessionId, sessionName: str() }), obj({ report: ReportId })),
+		/**
+		 * A retrospective asked for. One of the same person still running in that session is taken back, or with `alone`
+		 * refuses it.
+		 */
+		begin: method(obj({ ...Mine, session: SessionId, sessionName: str(), alone: bool() }), obj({ report: ReportId })),
 		read: method(obj({ ...Mine, report: ReportId }), obj({ text: str() })),
 		remove: method(obj({ ...Mine, report: ReportId })),
 		decide: method(obj({ ...Mine, finding: FindingId, status: FindingStatus })),
@@ -117,12 +120,13 @@ export const RetroStore = autoretroPlugin.local("store", {
 		beginDigest: method(obj({ ...Mine, session: SessionId })),
 		/** Gives up the digest of `session`, or every one of the person's. */
 		discardDigest: method(obj({ ...Mine, session: union([SessionId, nul()]) })),
-		task: method(obj({ session: SessionId }), Task),
+		task: method(obj({ session: SessionId, request: opt(ReportId) }), Task),
 		/** A report that the digest of `session` took. */
 		digestReport: method(obj({ session: SessionId, report: ReportId }), obj({ text: str() })),
 		saveReport: method(
 			obj({ session: SessionId, request: opt(ReportId), report: str(), candidates: int(), folder: str() }),
 		),
+		failReport: method(obj({ session: SessionId, request: ReportId, why: str() })),
 		known: method(obj({ session: SessionId }), arr(KnownFinding)),
 		saveDigest: method(obj({ session: SessionId, ...DIGESTED })),
 		forgetSession: method(obj({ session: SessionId })),
@@ -241,10 +245,16 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				// `by_person`.
 				{ ofPerson: ({ person }) => digestsOf(person) },
 			),
-			begin: ({ person, session, sessionName }, ctx) =>
+			begin: ({ person, session, sessionName, alone }, ctx) =>
 				run(async (tx) => {
 					for (const row of (await tx.page(reports, runningIn(session), PAGE)).items)
-						if (row.person === person) tx.delete(reports, { report: row.report });
+						if (row.person === person) {
+							if (alone)
+								throw invalid("args", "autoretro: one runs already", {
+									message: messages.message("runsAlready"),
+								});
+							tx.delete(reports, { report: row.report });
+						}
 					const report = uuidv7() as ReportId; // made here, nowhere else
 					tx.put(reports, {
 						report,
@@ -291,11 +301,13 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						if (session === null || row.session === session) tx.delete(digests, { session: row.session });
 					return null;
 				}, ctx),
-			task: ({ session }, ctx) =>
+			task: ({ session, request }, ctx) =>
 				run(async (tx) => {
 					const digest = await tx.get(digests, { session });
 					if (digest === undefined) {
-						const asked = (await tx.page(reports, runningIn(session), PAGE)).items;
+						const asked = (await tx.page(reports, runningIn(session), PAGE)).items.filter(
+							(row) => request === undefined || row.report === request,
+						);
 						const newest = asked.at(-1);
 						if (newest === undefined) return { kind: "none" as const };
 						// Only what those who ask have themselves: another person's reports are theirs alone.
@@ -356,6 +368,14 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 							{ report },
 							{ text, candidates, folder, state: candidates === 0 ? "digested" : "ready", endedAt: epochNow() },
 						);
+					return null;
+				}, ctx),
+			failReport: ({ session, request, why }, ctx) =>
+				run(async (tx) => {
+					const row = await tx.get(reports, { report: request });
+					if (row === undefined || row.session !== session || row.state !== "running")
+						throw invalid("args", "autoretro: nobody waits for this retrospective");
+					tx.update(reports, { report: request }, { state: "failed", text: why, endedAt: epochNow() });
 					return null;
 				}, ctx),
 			saveDigest: ({ session, added, again, fixed }, ctx) =>
