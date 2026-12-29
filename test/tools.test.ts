@@ -8,7 +8,7 @@ import { AUTORETRO_TOOLS, AutoretroToolsKind, type ReportId } from "../contract.
 const RETRO = { kind: "retro" as const, request: "r" as ReportId, earlier: [] };
 
 it("names every tool in a brief, and no other", () => {
-	const told = `${archiveBrief(RETRO)}${digestBrief({ kind: "digest", reports: [] })}`;
+	const told = `${archiveBrief(RETRO)}${digestBrief({ kind: "digest", project: "acme-web", reports: [] })}`;
 	const prefix = agentTool(AutoretroToolsKind.name, "x").slice(0, -1);
 	const named = new Set([...told.matchAll(new RegExp(`${prefix}(\\w+)`, "g"))].map(([, name]) => name));
 	assert.deepEqual([...named].sort(), AUTORETRO_TOOLS.filter((name) => name !== "brief").sort());

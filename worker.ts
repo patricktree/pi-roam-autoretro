@@ -99,7 +99,10 @@ export default defineFacet((host) => {
 			description: "Saves the findings of the digest under way here and ends it. `brief` first; call it once.",
 			parameters: obj({
 				added: described(DIGESTED.added, "Findings no digest had yet."),
-				again: described(DIGESTED.again, "Known findings that these reports have too; leave out what stays."),
+				again: described(
+					DIGESTED.again,
+					"Known findings that these reports have too, of other projects as well; leave out what stays.",
+				),
 				fixed: described(DIGESTED.fixed, "Known open findings that turned out to be fixed."),
 			}),
 			structuredOutputSchema: obj({ saved: lit(true) }),

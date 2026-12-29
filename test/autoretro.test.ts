@@ -10,6 +10,7 @@ import {
 	BACKGROUND_CONTEXT as context,
 	type FolderPath,
 	idOf,
+	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	type SessionId,
 	sessionOf,
@@ -90,14 +91,14 @@ async function model(script: Parameters<typeof testModelProvider>[1]["script"]):
 	return { provider, model: ids.model("faux-1"), thinking: "off" };
 }
 
-async function session(name: string, on: ModelChoice): Promise<SessionId> {
+async function session(name: string, on: ModelChoice, workspace = home): Promise<SessionId> {
 	return asServer(async (ctx) =>
 		sessionOf(
 			(
 				await makeWorkspace(
 					await ctx.get(Things, {}),
 					SessionWorkspace,
-					{ workspace: home, name, input: { model: on }, by: { kind: "person", person: owner.person } },
+					{ workspace, name, input: { model: on }, by: { kind: "person", person: owner.person } },
 					ctx,
 				)
 			).workspace,
@@ -246,7 +247,7 @@ describe("Archive & Retrospect", () => {
 			await retros.start({ session: at, archive: true }, ctx);
 			await until(retros.reports, (list) => list.rows[0]?.state === "digested", within("the report", ctx));
 			await until(retros.waiting, (count) => count === 0, within("the count", ctx));
-			await refused(retros.digest({}, ctx), "invalid", "nothingToDigest");
+			await refused(retros.digest({ project: home }, ctx), "invalid", "nothingToDigest");
 		});
 	});
 
@@ -351,7 +352,7 @@ describe("Retrospect", () => {
 		assert.deepEqual([report!.state, report!.text], ["failed", "It was stopped."]);
 		await asPerson(owner, async (retros, ctx) => {
 			await until(retros.waiting, (count) => count === 0, within("the count", ctx));
-			await refused(retros.digest({}, ctx), "invalid", "nothingToDigest");
+			await refused(retros.digest({ project: home }, ctx), "invalid", "nothingToDigest");
 		});
 	});
 
@@ -414,9 +415,9 @@ describe("Retrospect", () => {
 });
 
 describe("Digest", () => {
-	/** A report of the owner's, from a session of its own. */
-	async function reported(name: string): Promise<void> {
-		const at = await session(name, await model([SAVE, "Saved."]));
+	/** A report of the owner's, from a session of its own in `workspace`. */
+	async function reported(name: string, workspace = home): Promise<void> {
+		const at = await session(name, await model([SAVE, "Saved."]), workspace);
 		await asPerson(owner, async (retros, ctx) => {
 			await retros.start({ session: at, archive: true }, ctx);
 			await until(
@@ -427,30 +428,46 @@ describe("Digest", () => {
 		});
 	}
 
-	/** The digest an agent makes of every report into one finding, the known one where there is one. */
-	const digestCode = `
-		const brief = await ${TOOLS}brief({});
-		const reports = JSON.parse(brief.split("<reports>")[1].split("</reports>")[0]).map(({ report }) => report);
-		const [known] = await ${TOOLS}findings({});
-		const texts = await Promise.all(reports.map((report) => ${TOOLS}report({ report })));
-		if (texts.some((text) => !text.startsWith("## Lint"))) throw new Error("not the reports");
-		return await ${TOOLS}save_digest(known
-			? { added: [], again: [{ finding: known.finding, reports }], fixed: [] }
-			: { added: [{ title: "Lint for floating promises", area: "automated checks", severity: "high",
-				where: "acme-web", proposal: "Turn the rule on.", reports }], again: [], fixed: [] });`;
-
-	async function digest(): Promise<FindingRow> {
-		const on = await model([script(digestCode), "Digested."]);
-		return asPerson(owner, async (retros, ctx) => {
-			const { session: at } = await retros.digest({ model: on }, ctx);
-			assert.equal((await until(retros.digesting, (now) => now !== null, within("the digest", ctx))) as string, at);
-			await until(retros.digesting, (now) => now === null, within("its end", ctx));
-			const { rows } = await until(retros.findings, (list) => list.rows.length > 0, within("a finding", ctx));
-			assert.equal(rows.length, 1);
-			const reports = await until(retros.reports, () => true, ctx);
-			assert.ok(reports.rows.every((row) => row.state === "digested"));
-			return rows[0]!;
+	/** Another project, with a folder of its own. */
+	const otherProject = () =>
+		asServer(async (ctx) => {
+			const by = { kind: "person", person: owner.person } as const;
+			const input = { folder: ids.folder(await mkdtemp(join(folder, "other-"))) };
+			return (
+				await makeWorkspace(await ctx.get(Things, {}), Project, { workspace: pi, name: "Other", input, by }, ctx)
+			).workspace;
 		});
+
+	/** What an agent does that reads every report, then runs `then` over `reports`, `known` and `text` of the brief. */
+	const digesting = (then: string) =>
+		script(`const text = await ${TOOLS}brief({});
+			const reports = JSON.parse(text.split("<reports>")[1].split("</reports>")[0]).map(({ report }) => report);
+			const known = await ${TOOLS}findings({});
+			const texts = await Promise.all(reports.map((report) => ${TOOLS}report({ report })));
+			if (texts.some((text) => !text.startsWith("## Lint"))) throw new Error("not the reports");
+			const said = { title: "Lint for floating promises", area: "automated checks", severity: "high",
+				where: "acme-web", proposal: "Turn the rule on.", everywhere: false, reports };
+			${then}`);
+	/** Every report into one finding, the first known one where there is one. */
+	const ONE = `return await ${TOOLS}save_digest(known[0]
+		? { added: [], again: [{ finding: known[0].finding, reports }], fixed: [] }
+		: { added: [said], again: [], fixed: [] });`;
+
+	/** Digests `project`'s reports as `then` says, and gives the session it ran in and all findings. */
+	async function digested(project: WorkspaceId, then: string, who = owner) {
+		const on = await model([digesting(then), "Digested."]);
+		return asPerson(who, async (retros, ctx) => {
+			const { session: at } = await retros.digest({ project, model: on }, ctx);
+			await until(retros.digesting, (now) => now.every((each) => each.session !== at), within("its end", ctx));
+			const { rows: reports } = await until(retros.reports, () => true, ctx);
+			assert.ok(reports.filter((row) => row.project === project).every((row) => row.state === "digested"));
+			return { at, reports, findings: (await until(retros.findings, () => true, ctx)).rows };
+		});
+	}
+	async function digest(): Promise<FindingRow> {
+		const { findings } = await digested(home, ONE);
+		assert.equal(findings.length, 1);
+		return findings[0]!;
 	}
 
 	const decide = (row: FindingRow, status: FindingRow["status"]) =>
@@ -484,10 +501,10 @@ describe("Digest", () => {
 			"It was refused.",
 		]);
 		const at = await asPerson(owner, async (retros, ctx) => {
-			const { session: at } = await retros.digest({ model: on }, ctx);
+			const { session: at } = await retros.digest({ project: home, model: on }, ctx);
 			await answered(at, 1);
-			await retros.discardDigest(ctx);
-			await until(retros.digesting, (now) => now === null, within("its end", ctx));
+			await retros.discardDigest({ project: home }, ctx);
+			await until(retros.digesting, (now) => now.length === 0, within("its end", ctx));
 			return at;
 		});
 		assert.equal(await isPrivate(at), true);
@@ -501,17 +518,90 @@ describe("Digest", () => {
 		});
 	});
 
-	it("refuses a person who may make no session in Global", async () => {
+	it("takes one project's reports, in a session in that project", async () => {
+		const other = await otherProject();
+		await reported("Here");
+		await reported("There", other);
+		await reported("Nowhere", pi);
+		const { at, reports, findings } = await digested(
+			home,
+			`if (!text.includes('reports of project "Home"')) throw new Error("which project?"); ${ONE}`,
+		);
+		assert.deepEqual(
+			reports.map((row) => [row.sessionName, row.project, row.projectName, row.state]),
+			[
+				["Nowhere", PI_WORKSPACE, "", "ready"],
+				["There", other, "Other", "ready"],
+				["Here", home, "Home", "digested"],
+			],
+		);
+		assert.deepEqual(
+			findings.map((row) => [row.project, row.projectName, row.everywhere, row.reports.length]),
+			[[home, "Home", false, 1]],
+		);
+		const place = await asServer(async (ctx) =>
+			until((await ctx.get(Workspace, { workspace: at })).info, () => true, ctx),
+		);
+		assert.equal(place.parent, home);
+
+		const none = await digested(
+			PI_WORKSPACE,
+			`return await ${TOOLS}save_digest({ added: [said], again: [], fixed: [] });`,
+		);
+		assert.deepEqual(none.findings.map((row) => row.projectName).sort(), ["", "Home"]);
+	});
+
+	it("shows other projects' findings by title, and one that is in two holds for all", async () => {
+		const other = await otherProject();
+		await reported("Here");
+		const [first] = (await digested(home, ONE)).findings;
+		await reported("There", other);
+		// It can't say that another project's is fixed, and a refused save changes nothing.
+		const { findings } = await digested(
+			other,
+			`const [{ finding, scope, where, project }] = known;
+			if (scope !== "elsewhere" || where !== "" || project !== "Home") throw new Error("shown too much");
+			let refused = false;
+			try { await ${TOOLS}save_digest({ added: [], again: [], fixed: [finding] }); } catch { refused = true; }
+			if (!refused) throw new Error("not refused");
+			${ONE}`,
+		);
+		assert.deepEqual(
+			findings.map((row) => [row.finding, row.everywhere, row.project, row.reports.length]),
+			[[first!.finding, true, PI_WORKSPACE, 2]],
+		);
+	});
+
+	it("doesn't show a finding that was dismissed in another project", async () => {
+		const other = await otherProject();
+		await reported("Here");
+		const [first] = (await digested(home, ONE)).findings;
+		await decide(first!, "dismissed");
+		await reported("There", other);
+		const { findings } = await digested(other, ONE);
+		assert.deepEqual(findings.map((row) => [row.projectName, row.status]).sort(), [
+			["Home", "dismissed"],
+			["Other", "open"],
+		]);
+	});
+
+	it("needs a place where its person may make a session: the project, or Global", async () => {
 		const bea = await person(t, { name: "Bea", in: [home] }, context);
-		const at = await session("Shared", await model([SAVE, "Saved."]));
-		await asPerson(bea, async (retros, ctx) => {
-			await retros.start({ session: at, archive: true }, ctx);
-			await until(retros.waiting, (count) => count === 1, within("her report", ctx));
-			await refused(retros.digest({}, ctx), "forbidden", "mayNotMake");
-		});
+		const cleo = await person(t, { name: "Cleo", in: [home], role: "participant" }, context);
+		for (const who of [bea, cleo]) {
+			const at = await session(`Of ${who.name}`, await model([SAVE, "Saved."]));
+			await asPerson(who, async (retros, ctx) => {
+				await retros.start({ session: at, archive: true }, ctx);
+				await until(retros.waiting, (count) => count === 1, within("the report", ctx));
+			});
+		}
+		await asPerson(cleo, async (retros, ctx) =>
+			refused(retros.digest({ project: home }, ctx), "forbidden", "mayNotMake"),
+		);
+		assert.equal((await digested(home, ONE, bea)).findings.length, 1);
 	});
 });
 
 it("lets nobody but a person have retros", async () => {
-	await assert.rejects(asServer(async (ctx) => (await ctx.get(Retros, {})).discardDigest(ctx)));
+	await assert.rejects(asServer(async (ctx) => (await ctx.get(Retros, {})).discardDigest({ project: home }, ctx)));
 });

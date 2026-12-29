@@ -1,24 +1,37 @@
 // How a digest's word on a finding joins what is known of it. A person's decision outlives every digest: a dismissed
 // finding stays dismissed, and a watched one opens again only when a report has it that didn't before.
 
-import type { EpochMs, Static } from "@earendil-works/pi-roam/v1";
+import { type EpochMs, PI_WORKSPACE, type Static, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { FindingRow, ReportRow } from "./contract.ts";
 import type { FoundAgain } from "./own.ts";
 
-/** What a known finding is after a digest found it again as `given`, at `now`. */
-export function merged(known: FindingRow, given: Static<typeof FoundAgain>, now: EpochMs): FindingRow {
+/**
+ * What a known finding is after a digest of project `project` found it again as `given`, at `now`. One of another
+ * project is now in two: it holds for all of them.
+ */
+export function merged(
+	known: FindingRow,
+	given: Static<typeof FoundAgain>,
+	project: WorkspaceId,
+	now: EpochMs,
+): FindingRow {
+	const everywhere = known.everywhere || given.everywhere === true || known.project !== project;
 	const reports = [...new Set([...known.reports, ...given.reports])];
 	const back = known.status === "watching" && reports.length > known.reports.length;
 	return {
 		...known,
 		severity: given.severity ?? known.severity,
 		proposal: given.proposal ?? known.proposal,
+		...(everywhere ? EVERYWHERE : {}),
 		reports,
 		status: back ? "open" : known.status,
 		cameBack: known.cameBack || back,
 		updatedAt: now,
 	};
 }
+
+/** What a finding that holds for all projects has of one. */
+export const EVERYWHERE = { everywhere: true, project: PI_WORKSPACE, projectName: "" } as const;
 
 const WEIGHT = { high: 0, medium: 1, low: 2 } as const;
 

@@ -1,4 +1,5 @@
 .inbox,
+.scope,
 .group,
 .sheet {
 	display: flex;
@@ -9,6 +10,20 @@
 .inbox {
 	gap: var(--semantic-dimension-space-padding-x-large);
 	padding-block-end: var(--semantic-dimension-space-padding-x-large);
+}
+
+.scope {
+	gap: var(--semantic-dimension-space-gap-medium);
+}
+
+.scopeHeading {
+	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-primary);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-heading-app-5);
+	margin: 0;
+	overflow-wrap: anywhere;
+	padding-block-end: var(--semantic-dimension-space-gap-small);
+	padding-inline: var(--semantic-dimension-space-padding-small);
 }
 
 .group {

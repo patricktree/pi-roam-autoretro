@@ -11,14 +11,16 @@ Have a session look back at itself. Its agent reviews what went wrong and what w
 1. **Look back.** In a session's `⋯` menu, choose one of two:
    - **Archive & Retrospect**, when you're done with it. The session's agent writes the retrospective, saves it, and only then archives the session. You can go on elsewhere meanwhile.
    - **Retrospect**, when you want to go on. A copy of the conversation writes it: nothing is added to the session, and you and its agent can go on right away. The copy shows among the session's subagents while it works, where you can watch or stop it.
-2. **Digest.** Open **Retros** in the sidebar, which shows how much waits. (Not there? The switch at the sidebar's foot hides things.) Once a few reports wait, press **Digest**: a Private session reads them all, merges what has the same cause, and ranks it. Then it archives itself.
+2. **Digest.** Open **Retros** in the sidebar, which shows how much waits. (Not there? The switch at the sidebar's foot hides things.) It is grouped by project. Once a few reports of a project wait, press its **Digest**: a Private session in that project reads them, merges what has the same cause, and ranks it. Then it archives itself.
 3. **Decide.** Each finding says what to change, where, and in how many sessions it was seen.
    - **Keep watching** hides it until another retro reports it. Choose this once you fixed it, too: if it comes back, you hear of it.
    - **Dismiss** hides it for good. Later digests don't raise it again.
 
-![The inbox: three findings, the most severe first, each with Keep watching and Dismiss](docs/media/findings.png)
+![The inbox: a finding for all projects, then those of the project acme-web, each with Keep watching and Dismiss](docs/media/findings.png)
 
 ![A finding opened: the exact change, and the sessions that reported it](docs/media/finding.png)
+
+**All projects** holds what no single repository can fix, such as a line in your global agent instructions. A digest puts a finding there when it says so itself, or when it meets another project's finding again and one change would solve both.
 
 Autoretro changes nothing in your repositories. It proposes, you decide.
 
@@ -47,8 +49,9 @@ It needs Pi Roam 1.12 or newer.
 - **Your retros are yours alone.** Reports and findings show only to the person who asked for them, as they may quote Private sessions. Pi Roam shows them to nobody else, not even the owner of the Pi (who can read the server's database, as ever). A digest's session is Private; as with every Private session, Admins of the places above it can open it.
 - A report outlives its session: delete a session for good and its saved report stays until you remove it.
 - To ask for a retrospective you need to be able to write to the session's agent (Participant). It runs on that session's model, and costs what a long answer there costs. Retrospect's copy reads the whole conversation once more; what the prompt cache still holds is cheaper.
-- A digest runs on the model of Session defaults in Global. To start one, and to open the inbox, you need a role in Global.
-- A digest takes at most 40 reports, the oldest first.
+- To open the inbox you need a role in Global. A digest runs in its project, on the model of the Session defaults there. Where you may make no session in the project, or it is archived, it runs in Global.
+- A digest sees the titles of your findings in other projects, never their reports or proposals. What you dismissed there it doesn't see at all.
+- A digest takes at most 40 reports of its project, the oldest first.
 - Agents get their tools only for this. Switch them off anywhere under Settings, **Autoretro tools**.
 
 ## The skills

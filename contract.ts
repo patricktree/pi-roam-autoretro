@@ -9,7 +9,6 @@ import {
 	int,
 	listOf,
 	method,
-	nul,
 	obj,
 	oneOf,
 	opt,
@@ -17,8 +16,8 @@ import {
 	SessionId,
 	type Static,
 	str,
-	union,
 	viewer,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { ModelChoice, toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { messages } from "./messages.ts";
@@ -48,11 +47,18 @@ export const ReportState = oneOf("running", "failed", "ready", "digested");
 /** Where a report stands (see `ReportState`). */
 export type ReportState = Static<typeof ReportState>;
 
+/**
+ * The project something belongs to: the workspace its session is right below, `""` (Global) for none, and its name as it
+ * was then, for when it can't be read any more.
+ */
+const IN_PROJECT = { project: WorkspaceId, projectName: str() };
+
 /** A report in the inbox, without its text; `endedAt` is 0 while it runs, `folder` "" where the session had none. */
 export const ReportRow = obj({
 	report: ReportId,
 	session: SessionId,
 	sessionName: str(),
+	...IN_PROJECT,
 	folder: str(),
 	state: ReportState,
 	candidates: int({ min: 0 }),
@@ -98,10 +104,15 @@ export const FINDING = {
 	proposal: str({ min: 1, max: 8_000 }),
 };
 
-/** A finding: what it says, where it stands, whether it came back after it was hidden, and the reports that have it. */
+/**
+ * A finding: what it says, its project or that it holds for all of them (`everywhere`; then its project is none), where
+ * it stands, whether it came back after it was hidden, and the reports that have it.
+ */
 export const FindingRow = obj({
 	finding: FindingId,
 	...FINDING,
+	...IN_PROJECT,
+	everywhere: bool(),
 	status: FindingStatus,
 	cameBack: bool(),
 	reports: arr(ReportId),
@@ -115,15 +126,17 @@ export const DIGEST_MAX = 40;
 
 /** The calling person's own retros. Who that is comes from their sign-in, never from a parameter. */
 export const Retros = autoretroPlugin.remote("retros", {
-	version: 3, // a report that failed
+	version: 4, // projects
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: {
 		/** How many reports wait for a digest and findings for a decision. */
 		waiting: int({ min: 0 }),
-		/** The session digesting now; `null`: none. */
-		digesting: union([SessionId, nul()]),
+		/** The digests running now, one a project at most, by their sessions. */
+		digesting: arr(obj({ project: WorkspaceId, session: SessionId })),
+		/** Whether something from before there were projects hasn't got its own yet (`place`). */
+		unplaced: bool(),
 		/** Every report, the newest first. */
 		reports: listOf(ReportRow),
 		/** Every finding, the latest changed first. */
@@ -135,10 +148,15 @@ export const Retros = autoretroPlugin.remote("retros", {
 		 * once it is saved; without, a copy of the conversation writes it, and the session and its agent take no part.
 		 */
 		start: method(obj({ session: SessionId, archive: bool() })),
-		/** Starts a digest of the reports that wait, in a Private session of its own on `model`. */
-		digest: method(obj({ model: opt(ModelChoice) }), obj({ session: SessionId })),
-		/** Gives up the digest running now: its reports wait again, and it can save nothing. */
-		discardDigest: method(),
+		/**
+		 * Starts a digest of `project`'s reports that wait, in a Private session of its own on `model`: in that project, or
+		 * in Global where the person may make none there.
+		 */
+		digest: method(obj({ project: WorkspaceId, model: opt(ModelChoice) }), obj({ session: SessionId })),
+		/** Gives up `project`'s digest running now: its reports wait again, and it can save nothing. */
+		discardDigest: method(obj({ project: WorkspaceId })),
+		/** Finds the project of what was saved before there were projects. */
+		place: method(),
 		/** A report's Markdown. */
 		read: method(obj({ report: ReportId }), obj({ text: str() })),
 		remove: method(obj({ report: ReportId })),

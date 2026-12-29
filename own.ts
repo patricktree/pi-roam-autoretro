@@ -3,11 +3,13 @@
 
 import {
 	arr,
+	bool,
 	EpochMs,
 	int,
 	lit,
 	method,
 	obj,
+	oneOf,
 	opt,
 	Server,
 	Session,
@@ -29,13 +31,20 @@ export const DigestReport = obj({
 	endedAt: EpochMs,
 });
 
-/** A finding earlier digests made, as the next one matches against it: without its proposal, as there may be many. */
+/**
+ * A finding earlier digests made, as the next one matches against it: without its proposal, as there may be many. One of
+ * another project comes without its place too, and not at all once it is dismissed there.
+ */
 export const KnownFinding = obj({
 	finding: FindingId,
 	title: FINDING.title,
 	area: FINDING.area,
 	severity: FINDING.severity,
-	where: FINDING.where,
+	where: str(),
+	/** Of the digest's project, of all projects, or of another project. */
+	scope: oneOf("here", "everywhere", "elsewhere"),
+	/** Its project's name; empty for none, and for all. */
+	project: str(),
 	status: FindingStatus,
 	reports: int({ min: 0 }),
 });
@@ -45,24 +54,26 @@ export const EarlierReport = obj({ endedAt: EpochMs, text: str() });
 
 /**
  * What session `session` was asked for: nothing, a retrospective of itself (`request`: the newest one asked for;
- * `earlier`: what those who ask have of it already, the newest first), or a digest of reports.
+ * `earlier`: what those who ask have of it already, the newest first), or a digest of the
+ * reports of `project` (its name; empty: of sessions in none).
  */
 export const Task = union([
 	obj({ kind: lit("none") }),
 	obj({ kind: lit("retro"), request: ReportId, earlier: arr(EarlierReport) }),
-	obj({ kind: lit("digest"), reports: arr(DigestReport) }),
+	obj({ kind: lit("digest"), project: str(), reports: arr(DigestReport) }),
 ]);
 
 const FromReports = arr(ReportId, { min: 1, max: DIGEST_MAX });
 
 /** A finding no digest had yet. */
-export const NewFinding = obj({ ...FINDING, reports: FromReports });
+export const NewFinding = obj({ ...FINDING, everywhere: bool(), reports: FromReports });
 
 /** A known finding that reports of this digest have too; what is left out stays as it is. */
 export const FoundAgain = obj({
 	finding: FindingId,
 	severity: opt(FINDING.severity),
 	proposal: opt(FINDING.proposal),
+	everywhere: opt(bool()),
 	reports: FromReports,
 });
 
@@ -75,7 +86,7 @@ export const DIGESTED = {
 
 /** Session `session`'s desk, for its own worker: it reaches only what a person asked that session for. */
 export const Desk = autoretroPlugin.remote("desk", {
-	version: 3, // one request's task, and a failure
+	version: 4, // projects
 	params: { session: SessionId },
 	hostAddress: () => Server(),
 	admission: obj({}),

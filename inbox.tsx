@@ -2,7 +2,8 @@
 
 import { Markdown } from "@earendil-works/elanor-markdown/react";
 import { Button, Text } from "@earendil-works/elanor-react";
-import { lastName, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { lastName, PI_WORKSPACE, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	AutoAwesomeIcon,
 	ErrorLine,
@@ -17,6 +18,8 @@ import {
 	useLinks,
 	useMessages,
 	useSheet,
+	useWatch,
+	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { firstOffered, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { TimeAgo, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -29,14 +32,17 @@ import {
 	type InboxKind,
 	type ReportId,
 	type ReportRow,
+	type ReportState,
 	Retros,
 } from "./contract.ts";
 import styles from "./inbox.module.css";
 import { ranked, sessionsOf } from "./merge.ts";
 import { messages } from "./messages.ts";
+import { type Scope, scopesOf } from "./scopes.ts";
 
 const NO_PARAMS = {} as const;
-const READ = ["digesting", "reports", "findings"] as const;
+const READ = ["digesting", "unplaced", "reports", "findings"] as const;
+const INFO = ["info"] as const;
 type Mine = Held<typeof Retros, typeof READ>;
 
 /** How long a retrospective may run before the inbox says that something is off. */
@@ -73,20 +79,15 @@ function Contents({ held, workspace }: { readonly held: Mine; readonly workspace
 		setOpened(what);
 		sheet.open("row", { ended: () => setOpened(undefined) });
 	};
-	const { digesting } = held.data;
+	const placing = useAction(held);
+	const { digesting, unplaced } = held.data;
+	const place = useEffectEvent(() => void placing.run((ctx) => held.plain.place(ctx)));
+	useEffect(() => {
+		if (unplaced) place();
+	}, [unplaced]);
 	const reports = held.data.reports.rows;
 	const findings = held.data.findings.rows;
 	if (reports.length === 0 && findings.length === 0) return <Text className={styles.quiet}>{t("empty")}</Text>;
-	const having = (status: FindingStatus) =>
-		ranked(
-			findings.filter((row) => row.status === status),
-			reports,
-		);
-	const running = reports.filter((row) => row.state === "running");
-	const ready = reports.filter((row) => row.state === "ready");
-	const failed = reports.filter((row) => row.state === "failed");
-	const digested = reports.filter((row) => row.state === "digested");
-	const open = having("open");
 	const findingRows = (rows: readonly FindingRow[]) =>
 		rows.map((row) => (
 			<FindingLine
@@ -105,13 +106,110 @@ function Contents({ held, workspace }: { readonly held: Mine; readonly workspace
 	const report = opened?.kind === "report" ? reports.find((row) => row.report === opened.report) : undefined;
 	return (
 		<div className={styles.inbox} data-autoretro-inbox="">
-			<Group count={open.length} title={t("findings")}>
-				{open.length === 0 ? <Text className={styles.quiet}>{t("noFindings")}</Text> : findingRows(open)}
-			</Group>
-			<Group count={ready.length} title={t("toDigest")}>
-				<DigestBar digesting={digesting} held={held} ready={ready.length} workspace={workspace} />
-				{reportRows(ready)}
-			</Group>
+			<ErrorLine text={placing.error} />
+			{scopesOf(reports, findings).map((scope) => (
+				<ScopeSection
+					digesting={digesting.find((each) => !scope.everywhere && each.project === scope.project)?.session}
+					findingRows={findingRows}
+					global={workspace}
+					held={held}
+					key={scope.everywhere ? "everywhere" : `project:${scope.project}`}
+					reportRows={reportRows}
+					reports={reports}
+					scope={scope}
+				/>
+			))}
+			{!sheet.isOpen("row") ? null : finding !== undefined ? (
+				<FindingSheet held={held} key={finding.finding} onClose={sheet.close} reports={reports} row={finding} />
+			) : report !== undefined ? (
+				<ReportSheet held={held} key={report.report} onClose={sheet.close} row={report} />
+			) : (
+				// Removed on another device while it was open.
+				<SheetFrame onClose={sheet.close} title={t("title")}>
+					<Text className={styles.quiet}>{t("gone")}</Text>
+				</SheetFrame>
+			)}
+		</div>
+	);
+}
+
+type ScopeProps = {
+	readonly scope: Scope;
+	readonly held: Mine;
+	readonly global: WorkspaceId;
+	readonly digesting: SessionId | undefined;
+	/** Every report, which says in how many sessions a finding was seen. */
+	readonly reports: readonly ReportRow[];
+	readonly findingRows: (rows: readonly FindingRow[]) => ReactNode;
+	readonly reportRows: (rows: readonly ReportRow[]) => ReactNode;
+};
+
+/** What the inbox holds of one project, or for all of them. */
+function ScopeSection(props: ScopeProps) {
+	const { t } = useMessages(messages);
+	const { scope } = props;
+	if (scope.everywhere) return <ScopeContents {...props} title={t("everywhere")} workspace={undefined} />;
+	if (scope.project === PI_WORKSPACE)
+		return <ScopeContents {...props} title={t("noProject")} workspace={props.global} />;
+	return <ProjectSection {...props} />;
+}
+
+/** A project's part, under its name as it is now while the person can read it. */
+function ProjectSection(props: ScopeProps) {
+	const { scope, global } = props;
+	const hold = useWorkspace(scope.project, INFO);
+	const present = hold.kind === "ready" ? hold.held.can.present : undefined;
+	const makes = useWatch(present?.makes);
+	// Known only once the place is: a digest would offer Global's models meanwhile.
+	const loading = hold.kind === "loading" || (present !== undefined && makes === undefined);
+	const workspace = loading ? undefined : makes?.includes(SessionWorkspace.name) ? scope.project : global;
+	const title = hold.kind === "ready" ? hold.held.data.info.name : scope.name;
+	return <ScopeContents {...props} title={title} workspace={workspace} />;
+}
+
+/** `workspace`: where a digest would run; none while that isn't known, and for all projects, which have no reports. */
+function ScopeContents({
+	scope,
+	held,
+	digesting,
+	reports: all,
+	findingRows,
+	reportRows,
+	title,
+	workspace,
+}: ScopeProps & { readonly title: string; readonly workspace: WorkspaceId | undefined }) {
+	const { t } = useMessages(messages);
+	const { reports, findings } = scope;
+	const having = (status: FindingStatus) =>
+		ranked(
+			findings.filter((row) => row.status === status),
+			all,
+		);
+	const inState = (state: ReportState) => reports.filter((row) => row.state === state);
+	const open = having("open");
+	const ready = inState("ready");
+	const running = inState("running");
+	const failed = inState("failed");
+	const quiet = open.length + ready.length + running.length + failed.length === 0 && digesting === undefined;
+	return (
+		<section className={styles.scope} data-autoretro-scope={scope.everywhere ? "everywhere" : scope.project}>
+			<h2 className={styles.scopeHeading}>{title}</h2>
+			{quiet ? <Text className={styles.quiet}>{t("nothingWaits")}</Text> : null}
+			{open.length === 0 ? null : (
+				<Group count={open.length} title={t("findings")}>
+					{findingRows(open)}
+				</Group>
+			)}
+			{ready.length === 0 && digesting === undefined ? null : (
+				<Group count={ready.length} title={t("toDigest")}>
+					{digesting !== undefined ? (
+						<RunningDigest held={held} project={scope.project} session={digesting} />
+					) : workspace === undefined ? null : (
+						<StartDigest held={held} project={scope.project} workspace={workspace} />
+					)}
+					{reportRows(ready)}
+				</Group>
+			)}
 			{running.length === 0 ? null : (
 				<Group count={running.length} title={t("running")}>
 					{reportRows(running)}
@@ -128,20 +226,10 @@ function Contents({ held, workspace }: { readonly held: Mine; readonly workspace
 			<Fold rows={having("dismissed")} title={t("dismissed")}>
 				{findingRows}
 			</Fold>
-			<Fold rows={digested} title={t("digested")}>
+			<Fold rows={inState("digested")} title={t("digested")}>
 				{reportRows}
 			</Fold>
-			{!sheet.isOpen("row") ? null : finding !== undefined ? (
-				<FindingSheet held={held} key={finding.finding} onClose={sheet.close} reports={reports} row={finding} />
-			) : report !== undefined ? (
-				<ReportSheet held={held} key={report.report} onClose={sheet.close} row={report} />
-			) : (
-				// Removed on another device while it was open.
-				<SheetFrame onClose={sheet.close} title={t("title")}>
-					<Text className={styles.quiet}>{t("gone")}</Text>
-				</SheetFrame>
-			)}
-		</div>
+		</section>
 	);
 }
 
@@ -156,10 +244,10 @@ function Group({
 }) {
 	return (
 		<section className={styles.group}>
-			<h2 className={styles.heading}>
+			<h3 className={styles.heading}>
 				{title}
 				{count === 0 ? null : <span className={styles.count}>{count}</span>}
-			</h2>
+			</h3>
 			{children}
 		</section>
 	);
@@ -193,57 +281,67 @@ function Fold<Row>({
 	);
 }
 
-/** The digest's button, or the digest running now. */
-function DigestBar({
+/** A project's digest running now. */
+function RunningDigest({
 	held,
-	workspace,
-	ready,
-	digesting,
+	project,
+	session,
 }: {
 	readonly held: Mine;
-	readonly workspace: WorkspaceId;
-	readonly ready: number;
-	readonly digesting: Mine["data"]["digesting"];
+	readonly project: WorkspaceId;
+	readonly session: SessionId;
 }) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	const links = useLinks();
+	return (
+		<div className={styles.bar} data-autoretro-digesting="">
+			<Text>{t("digesting")}</Text>
+			<Button
+				density="compact"
+				hierarchy="secondary"
+				onClick={() => links.open({ kind: "workspace", workspace: session })}
+			>
+				{t("openSession")}
+			</Button>
+			<Button
+				density="compact"
+				hierarchy="tertiary"
+				onClick={() => void action.run((ctx) => held.plain.discardDigest({ project }, ctx))}
+				pending={action.pending}
+			>
+				{t("stopDigest")}
+			</Button>
+			<ErrorLine text={action.error} />
+		</div>
+	);
+}
+
+/** The button that digests `project`'s reports, in a session in `workspace`. */
+function StartDigest({
+	held,
+	project,
+	workspace,
+}: {
+	readonly held: Mine;
+	readonly project: WorkspaceId;
+	readonly workspace: WorkspaceId;
+}) {
+	const { t } = useMessages(messages);
+	const action = useAction(held);
 	// As the start screen chooses a new session's model: Session defaults', else the first one offered.
 	const models = useSessionModels(workspace, "new");
 	const nearest = useNearestDefaults(workspace);
 	const known = models.kind === "ready" && nearest.kind === "ready";
 	const model = known ? (nearest.defaults?.model ?? firstOffered(models.rows)) : null;
-	if (digesting !== null)
-		return (
-			<div className={styles.bar} data-autoretro-digesting="">
-				<Text>{t("digesting")}</Text>
-				<Button
-					density="compact"
-					hierarchy="secondary"
-					onClick={() => links.open({ kind: "workspace", workspace: digesting })}
-				>
-					{t("openSession")}
-				</Button>
-				<Button
-					density="compact"
-					hierarchy="tertiary"
-					onClick={() => void action.run((ctx) => held.plain.discardDigest(ctx))}
-					pending={action.pending}
-				>
-					{t("stopDigest")}
-				</Button>
-				<ErrorLine text={action.error} />
-			</div>
-		);
-	if (ready === 0) return <Text className={styles.quiet}>{t("nothingToDigest")}</Text>;
 	return (
 		<div className={styles.bar}>
 			<Button
 				data-autoretro-digest=""
 				disabled={model === null}
-				hierarchy="primary"
+				hierarchy="secondary"
 				onClick={() => {
-					if (model !== null) void action.run((ctx) => held.plain.digest({ model }, ctx));
+					if (model !== null) void action.run((ctx) => held.plain.digest({ project, model }, ctx));
 				}}
 				pending={action.pending}
 			>

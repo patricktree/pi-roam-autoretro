@@ -13,7 +13,9 @@ export const messages = autoretroPlugin.messages({
 		empty: "No retros yet. Open a session's ⋯ menu and choose Retrospect or Archive & Retrospect.",
 
 		findings: "Findings",
-		noFindings: "No open findings.",
+		everywhere: "All projects",
+		noProject: "No project",
+		nothingWaits: "Nothing waits here.",
 		watching: "Watching",
 		dismissed: "Dismissed",
 		seen: (count: number) => (count === 1 ? "seen in 1 session" : `seen in ${count} sessions`),
@@ -30,7 +32,7 @@ export const messages = autoretroPlugin.messages({
 		removedReport: "a removed report",
 
 		toDigest: "To digest",
-		nothingToDigest: "Nothing to digest.",
+		nothingToDigest: "No report waits for a digest here.",
 		digest: "Digest",
 		digestHint: "A Private session turns these reports into findings, then archives itself.",
 		digesting: "A digest is running.",
@@ -50,7 +52,7 @@ export const messages = autoretroPlugin.messages({
 
 		onlyPeople: "Only a person has retros.",
 		mayNotSend: "You may not write to this session's agent.",
-		mayNotMake: "You may not make a session in Global, where the digest runs.",
+		mayNotMake: "You may make a session neither in this project nor in Global, so the digest has no place to run.",
 		nothingYet: "Nothing is finished in this session yet. Try again after the agent's first answer.",
 		runsAlready: "A retro of this session already runs. To start over, remove it in Retros first.",
 		gone: "It isn't here any more.",

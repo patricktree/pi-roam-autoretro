@@ -2,9 +2,11 @@
 // digest from the inbox, a decision on a finding and a report read. `AUTORETRO_SHOTS` names a folder for the pictures
 // the README shows. Skipped where there is no Chrome or Chromium.
 import assert from "node:assert/strict";
+import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -33,11 +35,11 @@ const REPORT = `## A floating promise reached main
 **Applies to**: acme-web`;
 
 const FINDINGS = `[
-	{ title: "Lint for floating promises", area: "automated checks", severity: "high", where: "acme-web/.oxlintrc.json",
+	{ title: "Lint for floating promises", area: "automated checks", severity: "high", everywhere: false, where: "acme-web/.oxlintrc.json",
 		proposal: "Turn on the rule, so a forgotten \`await\` fails before the tests do:\\n\\n\`\`\`json\\n{ \\"rules\\": { \\"typescript/no-floating-promises\\": \\"error\\" } }\\n\`\`\`", reports },
-	{ title: "Point agents to the test database setup", area: "navigation", severity: "medium", where: "acme-web/AGENTS.md",
-		proposal: "Add one line: \`Test database: docs/testing.md\`.", reports: reports.slice(0, 1) },
-	{ title: "Tee the dev server's log into a file", area: "information access", severity: "low", where: "acme-web/package.json",
+	{ title: "Read a failing test before changing the code", area: "global AGENTS.md", severity: "medium", everywhere: true, where: "~/.pi/AGENTS.md",
+		proposal: "Add one line: \`When a test fails, read it before you edit.\`", reports: reports.slice(0, 1) },
+	{ title: "Tee the dev server's log into a file", area: "information access", severity: "low", everywhere: false, where: "acme-web/package.json",
 		proposal: "Pipe \`npm run dev\` through \`tee dev.log\`.", reports: reports.slice(1) },
 ]`;
 
@@ -77,19 +79,33 @@ it("archives with a retro, digests, and takes decisions", async (test) => {
 			context,
 		);
 		const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
+		const by = { kind: "person", person: page.as.person } as const;
+		const { workspace: project } = await server.host.root(
+			async (ctx) =>
+				makeWorkspace(
+					await ctx.get(Things, {}),
+					Project,
+					{ workspace: pi, name: "acme-web", input: { folder: ids.folder(await realpath(plugin.dir)) }, by },
+					ctx,
+				),
+			context,
+		);
 		for (const name of ["Checkout rewrite", "Fix flaky cart test"])
 			await server.host.root(
 				async (ctx) =>
 					makeWorkspace(
 						await ctx.get(Things, {}),
 						SessionWorkspace,
-						{ workspace: pi, name, input: { model }, by: { kind: "person", person: page.as.person } },
+						{ workspace: project, name, input: { model }, by },
 						ctx,
 					),
 				context,
 			);
 
 		await page.open("/?app=pi.coding.app");
+		const fold = `[data-coding-fold="${project}"]`;
+		await browser.wait(`document.querySelector('${fold}') !== null`);
+		await browser.click(fold);
 		const row = (name: string) =>
 			`[...document.querySelectorAll("[data-coding-row]")].find((row) => row.textContent.includes(${JSON.stringify(name)}))`;
 		for (const [at, name] of ["Checkout rewrite", "Fix flaky cart test"].entries()) {
@@ -126,18 +142,22 @@ it("archives with a retro, digests, and takes decisions", async (test) => {
 		assert.equal(await browser.evaluate(entries), 1);
 		await browser.click("[data-coding-thing]");
 		await browser.wait('document.querySelectorAll("[data-autoretro-report]").length === 2');
+		const scope = `[data-autoretro-scope="${project}"]`;
+		assert.equal(await browser.text(`${scope} h2`), "acme-web");
 		await browser.wait('document.querySelector("[data-autoretro-digest]:not([disabled])") !== null');
 		await shot("reports");
 		await browser.click("[data-autoretro-digest]");
 		await browser.wait('document.querySelectorAll("[data-autoretro-finding]").length === 3');
 		const severities =
 			'[...document.querySelectorAll("[data-autoretro-finding]")].map((each) => each.dataset.severity)';
-		assert.deepEqual(await browser.evaluate(severities), ["high", "medium", "low"]);
+		// What holds for all projects stands first, then the project's own.
+		assert.deepEqual(await browser.evaluate(severities), ["medium", "high", "low"]);
+		assert.equal(await browser.text("[data-autoretro-scope] h2"), "All projects");
 		// The digest's session is archived too: nothing of it stays in the sidebar.
 		await browser.wait(`${row("Retro digest")} === undefined`);
 		await shot("findings");
 
-		await browser.click("[data-autoretro-finding] button");
+		await browser.click('[data-severity="high"] button');
 		await browser.wait('document.querySelector("[data-autoretro-sheet] pre, [data-autoretro-sheet] code") !== null');
 		await shot("finding");
 		await browser.escape();

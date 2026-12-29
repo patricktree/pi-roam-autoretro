@@ -9,6 +9,7 @@ import {
 	EpochMs,
 	epochNow,
 	eq,
+	evolveTable,
 	type FacetHost,
 	int,
 	invalid,
@@ -19,6 +20,7 @@ import {
 	obj,
 	opt,
 	PersonId,
+	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	queries,
 	query,
@@ -26,6 +28,7 @@ import {
 	str,
 	union,
 	uuidv7,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import {
 	type Area,
@@ -38,13 +41,13 @@ import {
 	type ReportState,
 	type Severity,
 } from "./contract.ts";
-import { merged } from "./merge.ts";
+import { EVERYWHERE, merged } from "./merge.ts";
 import { messages } from "./messages.ts";
 import { DIGESTED, KnownFinding, Task } from "./own.ts";
 import { autoretroPlugin } from "./plugin.ts";
 
 /** One row per retrospective asked for. `by_person`: the inbox; `by_state`: what waits; `by_session`: a save's. */
-const Reports = autoretroPlugin.table("reports", {
+export const ReportsV1 = autoretroPlugin.table("reports", {
 	version: 1,
 	columns: {
 		report: ReportId,
@@ -66,16 +69,34 @@ const Reports = autoretroPlugin.table("reports", {
 	},
 });
 
+/**
+ * Version 2: a report's project. One from before isn't `placed` yet: its session says which, once its person looks.
+ * `by_project`: what a project's digest takes; `by_placed`: what has none yet.
+ */
+const Reports = evolveTable(ReportsV1, (t) =>
+	t
+		.add("project", str<WorkspaceId>({ default: PI_WORKSPACE }))
+		.add("projectName", str({ default: "" }))
+		.add("placed", bool({ default: false }))
+		.index("by_project", ["person", "project", "state", "report"])
+		.index("by_placed", ["person", "placed", "report"]),
+);
+
 /** One row per digest under way, by its session; gone once it saved or was discarded. */
-const Digests = autoretroPlugin.table("digests", {
+export const DigestsV1 = autoretroPlugin.table("digests", {
 	version: 1,
 	columns: { session: SessionId, person: PersonId, reports: json(arr(ReportId), { version: 1 }) },
 	key: ["session"],
 	indexes: { by_person: ["person", "session"] },
 });
 
+/** Version 2: the project whose reports it takes. */
+const Digests = evolveTable(DigestsV1, (t) =>
+	t.add("project", str<WorkspaceId>({ default: PI_WORKSPACE })).add("projectName", str({ default: "" })),
+);
+
 /** One row per finding. `by_person`: the inbox; `by_status`: what waits for a decision. */
-const Findings = autoretroPlugin.table("findings", {
+export const FindingsV1 = autoretroPlugin.table("findings", {
 	version: 1,
 	columns: {
 		finding: FindingId,
@@ -97,29 +118,47 @@ const Findings = autoretroPlugin.table("findings", {
 	},
 });
 
+/** Version 2: a finding's project, or all of them; `placed` as a report's: it follows from its reports. */
+const Findings = evolveTable(FindingsV1, (t) =>
+	t
+		.add("project", str<WorkspaceId>({ default: PI_WORKSPACE }))
+		.add("projectName", str({ default: "" }))
+		.add("everywhere", bool({ default: false }))
+		.add("placed", bool({ default: false }))
+		.index("by_placed", ["person", "placed", "finding"]),
+);
+
 const Mine = { person: PersonId };
+const InProject = { project: WorkspaceId, projectName: str() };
 
 export const RetroStore = autoretroPlugin.local("store", {
 	version: 1,
 	params: {},
 	members: {
-		reports: queries(ReportRow, { ofPerson: obj(Mine), waiting: obj(Mine) }),
-		findings: queries(FindingRow, { ofPerson: obj(Mine), open: obj(Mine) }),
-		digests: queries(obj({ session: SessionId }), { ofPerson: obj(Mine) }),
+		reports: queries(ReportRow, { ofPerson: obj(Mine), waiting: obj(Mine), unplaced: obj(Mine) }),
+		findings: queries(FindingRow, { ofPerson: obj(Mine), open: obj(Mine), unplaced: obj(Mine) }),
+		digests: queries(obj({ project: WorkspaceId, session: SessionId }), { ofPerson: obj(Mine) }),
 		/**
 		 * A retrospective asked for. One of the same person still running in that session is taken back, or with `alone`
 		 * refuses it.
 		 */
-		begin: method(obj({ ...Mine, session: SessionId, sessionName: str(), alone: bool() }), obj({ report: ReportId })),
+		begin: method(
+			obj({ ...Mine, ...InProject, session: SessionId, sessionName: str(), alone: bool() }),
+			obj({ report: ReportId }),
+		),
 		read: method(obj({ ...Mine, report: ReportId }), obj({ text: str() })),
 		remove: method(obj({ ...Mine, report: ReportId })),
 		decide: method(obj({ ...Mine, finding: FindingId, status: FindingStatus })),
-		/** Whether any report waits for a digest. */
-		anyWaiting: method(obj(Mine), bool()),
-		/** A digest in `session` over the oldest reports that wait; it takes the place of the person's one under way. */
-		beginDigest: method(obj({ ...Mine, session: SessionId })),
-		/** Gives up the digest of `session`, or every one of the person's. */
-		discardDigest: method(obj({ ...Mine, session: union([SessionId, nul()]) })),
+		/** The name of `project` as its newest waiting report has it; `null`: none waits for a digest. */
+		waitingIn: method(obj({ ...Mine, project: WorkspaceId }), union([str(), nul()])),
+		/** A digest in `session` over the oldest reports that wait in a project, in place of its one under way. */
+		beginDigest: method(obj({ ...Mine, ...InProject, session: SessionId })),
+		/** Gives up the digest of a project, or the one in `session` alone. */
+		discardDigest: method(obj({ ...Mine, project: WorkspaceId, session: opt(SessionId) })),
+		/** The sessions of the reports that aren't placed yet. */
+		toPlace: method(obj(Mine), arr(SessionId)),
+		/** Places the reports of `sessions`, and once none is left the findings, by the reports they have. */
+		place: method(obj({ ...Mine, sessions: arr(obj({ session: SessionId, ...InProject })) })),
 		task: method(obj({ session: SessionId, request: opt(ReportId) }), Task),
 		/** A report that the digest of `session` took. */
 		digestReport: method(obj({ session: SessionId, report: ReportId }), obj({ text: str() })),
@@ -136,6 +175,24 @@ export const RetroStore = autoretroPlugin.local("store", {
 
 /** The refusal of a report or a finding that isn't the person's, or is gone. */
 const gone = () => invalid("args", "autoretro: not here any more", { message: messages.message("gone") });
+
+/** What is in no project has of one. */
+const NO_PROJECT = { project: PI_WORKSPACE, projectName: "" } as const;
+
+/** A finding as its person sees it, of its stored `row`. */
+function rowOf({
+	person: _person,
+	placed: _placed,
+	...row
+}: FindingRow & { readonly person: PersonId; readonly placed: boolean }): FindingRow {
+	return row;
+}
+
+/** Whose finding `row` is, to a digest of project `here`. */
+function scopeOf(row: Pick<FindingRow, "everywhere" | "project">, here: WorkspaceId) {
+	if (row.everywhere) return "everywhere";
+	return row.project === here ? "here" : "elsewhere";
+}
 
 /** How many rows a person's findings or reports are read at a time in a transaction. */
 const PAGE = 500;
@@ -155,6 +212,18 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			query(Reports)
 				.where((row) => and(eq(row.person, person), eq(row.state, "ready")))
 				.orderBy((row) => row.report, "asc");
+		const waitingIn = (person: PersonId, project: WorkspaceId) =>
+			query(Reports)
+				.where((row) => and(eq(row.person, person), eq(row.project, project), eq(row.state, "ready")))
+				.orderBy((row) => row.report, "asc");
+		const unplacedReports = (person: PersonId) =>
+			query(Reports)
+				.where((row) => and(eq(row.person, person), eq(row.placed, false)))
+				.orderBy((row) => row.report, "asc");
+		const unplacedFindings = (person: PersonId) =>
+			query(Findings)
+				.where((row) => and(eq(row.person, person), eq(row.placed, false)))
+				.orderBy((row) => row.finding, "asc");
 		const runningIn = (session: SessionId) =>
 			query(Reports)
 				.where((row) => and(eq(row.session, session), eq(row.state, "running")))
@@ -190,17 +259,19 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			reports: self.queries(
 				reports,
 				{
-					map: ({ report, session, sessionName, folder, state, candidates, startedAt, endedAt }) => ({
-						report,
-						session,
-						sessionName,
-						folder,
-						state,
-						candidates,
-						startedAt,
-						endedAt,
-					}),
-					reads: ["report", "session", "sessionName", "folder", "state", "candidates", "startedAt", "endedAt"],
+					map: ({ person: _person, text: _text, placed: _placed, ...row }) => row,
+					reads: [
+						"report",
+						"session",
+						"sessionName",
+						"project",
+						"projectName",
+						"folder",
+						"state",
+						"candidates",
+						"startedAt",
+						"endedAt",
+					],
 				},
 				{
 					// `by_person`.
@@ -210,12 +281,14 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 							.orderBy((row) => row.startedAt, "desc"),
 					// `by_state`.
 					waiting: ({ person }) => waiting(person),
+					// `by_placed`.
+					unplaced: ({ person }) => unplacedReports(person),
 				},
 			),
 			findings: self.queries(
 				findings,
 				{
-					map: ({ person: _person, ...row }) => row,
+					map: rowOf,
 					reads: [
 						"finding",
 						"title",
@@ -223,6 +296,9 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						"severity",
 						"where",
 						"proposal",
+						"project",
+						"projectName",
+						"everywhere",
 						"status",
 						"cameBack",
 						"reports",
@@ -232,6 +308,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				{
 					// `by_person`.
 					ofPerson: ({ person }) => findingsOf(person),
+					// `by_placed`.
+					unplaced: ({ person }) => unplacedFindings(person),
 					// `by_status`.
 					open: ({ person }) =>
 						query(Findings)
@@ -241,11 +319,11 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			),
 			digests: self.queries(
 				digests,
-				{ map: ({ session }) => ({ session }), reads: ["session"] },
+				{ map: ({ project, session }) => ({ project, session }), reads: ["project", "session"] },
 				// `by_person`.
 				{ ofPerson: ({ person }) => digestsOf(person) },
 			),
-			begin: ({ person, session, sessionName, alone }, ctx) =>
+			begin: ({ person, project, projectName, session, sessionName, alone }, ctx) =>
 				run(async (tx) => {
 					for (const row of (await tx.page(reports, runningIn(session), PAGE)).items)
 						if (row.person === person) {
@@ -261,6 +339,9 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						person,
 						session,
 						sessionName,
+						project,
+						projectName,
+						placed: true,
 						folder: "",
 						state: "running",
 						candidates: 0,
@@ -285,20 +366,70 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.update(findings, { finding }, { status, cameBack: false, updatedAt: epochNow() });
 					return null;
 				}, ctx),
-			anyWaiting: ({ person }, ctx) =>
-				run(async (tx) => (await tx.page(reports, waiting(person), 1)).items.length > 0, ctx),
-			beginDigest: ({ person, session }, ctx) =>
+			waitingIn: ({ person, project }, ctx) =>
+				run(
+					async (tx) =>
+						(await tx.page(reports, waitingIn(person, project), PAGE)).items.at(-1)?.projectName ?? null,
+					ctx,
+				),
+			beginDigest: ({ person, project, projectName, session }, ctx) =>
 				run(async (tx) => {
-					const taken = (await tx.page(reports, waiting(person), DIGEST_MAX)).items.map(({ report }) => report);
+					const taken = (await tx.page(reports, waitingIn(person, project), DIGEST_MAX)).items.map(
+						({ report }) => report,
+					);
 					for (const row of (await tx.page(digests, digestsOf(person), PAGE)).items)
-						tx.delete(digests, { session: row.session });
-					tx.put(digests, { session, person, reports: taken });
+						if (row.project === project) tx.delete(digests, { session: row.session });
+					tx.put(digests, { session, person, project, projectName, reports: taken });
 					return null;
 				}, ctx),
-			discardDigest: ({ person, session }, ctx) =>
+			discardDigest: ({ person, project, session }, ctx) =>
 				run(async (tx) => {
 					for (const row of (await tx.page(digests, digestsOf(person), PAGE)).items)
-						if (session === null || row.session === session) tx.delete(digests, { session: row.session });
+						if (row.project === project && (session === undefined || row.session === session))
+							tx.delete(digests, { session: row.session });
+					return null;
+				}, ctx),
+			toPlace: ({ person }, ctx) =>
+				run(
+					async (tx) => [
+						...new Set(
+							(await tx.page(reports, unplacedReports(person), PAGE)).items.map(({ session }) => session),
+						),
+					],
+					ctx,
+				),
+			place: ({ person, sessions }, ctx) =>
+				run(async (tx) => {
+					const of = new Map(sessions.map(({ session, ...place }) => [session, place] as const));
+					const placed = new Map<ReportId, { project: WorkspaceId; projectName: string }>();
+					let left = false;
+					const page = await tx.page(reports, unplacedReports(person), PAGE);
+					const loose = (await tx.page(findings, unplacedFindings(person), PAGE)).items;
+					for (const { report, session } of page.items) {
+						const place = of.get(session);
+						if (place === undefined) left = true;
+						else placed.set(report, place);
+					}
+					// A finding says where it belongs once all reports do.
+					const where = new Map<FindingId, Pick<FindingRow, "project" | "projectName" | "everywhere">>();
+					if (!left && page.next === undefined)
+						for (const row of loose) {
+							const places = [];
+							for (const report of row.reports) {
+								const place = placed.get(report) ?? (await tx.get(reports, { report }));
+								if (place !== undefined) places.push(place);
+							}
+							const { project, projectName } = places[0] ?? NO_PROJECT;
+							where.set(
+								row.finding,
+								places.some((place) => place.project !== project)
+									? EVERYWHERE
+									: { project, projectName, everywhere: false },
+							);
+						}
+					for (const [report, { project, projectName }] of placed)
+						tx.update(reports, { report }, { project, projectName, placed: true });
+					for (const [finding, place] of where) tx.update(findings, { finding }, { ...place, placed: true });
 					return null;
 				}, ctx),
 			task: ({ session, request }, ctx) =>
@@ -327,22 +458,19 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						const { session: of, sessionName, folder, candidates, endedAt } = row;
 						taken.push({ report, session: of, sessionName, folder, candidates, endedAt });
 					}
-					return { kind: "digest" as const, reports: taken };
+					return { kind: "digest" as const, project: digest.projectName, reports: taken };
 				}, ctx),
 			known: ({ session }, ctx) =>
 				run(async (tx) => {
-					const { person } = await digestIn(tx, session);
-					return (await allOf(tx, person)).map(
-						({ finding, title, area, severity, where, status, reports: had }) => ({
-							finding,
-							title,
-							area,
-							severity,
-							where,
-							status,
-							reports: had.length,
-						}),
-					);
+					const { person, project: here } = await digestIn(tx, session);
+					return (await allOf(tx, person)).flatMap((row) => {
+						const { finding, title, area, severity, status, projectName: project, reports: had } = row;
+						const scope = scopeOf(row, here);
+						// Dismissed there, it says nothing about here.
+						if (scope === "elsewhere" && status === "dismissed") return [];
+						const where = scope === "elsewhere" ? "" : row.where;
+						return [{ finding, title, area, severity, where, scope, project, status, reports: had.length }];
+					});
 				}, ctx),
 			digestReport: ({ session, report }, ctx) =>
 				run(async (tx) => {
@@ -380,18 +508,35 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				}, ctx),
 			saveDigest: ({ session, added, again, fixed }, ctx) =>
 				run(async (tx) => {
-					const { person, reports: taken } = await digestIn(tx, session);
+					const { person, project, projectName, reports: taken } = await digestIn(tx, session);
 					const now = epochNow();
 					const strange = [...added, ...again].flatMap((each) => each.reports).find((one) => !taken.includes(one));
 					if (strange !== undefined)
 						throw invalid("args", `autoretro: ${strange} is no report of this digest: \`brief\` lists them`);
 					const known = new Map((await allOf(tx, person)).map((row) => [row.finding, row] as const));
-					const unknown = [...again.map(({ finding }) => finding), ...fixed].find((one) => !known.has(one));
+					/** Whose the known finding is; none for one this digest wasn't shown. */
+					const reachable = (finding: FindingId) => {
+						const row = known.get(finding);
+						if (row === undefined) return undefined;
+						const scope = scopeOf(row, project);
+						return scope === "elsewhere" && row.status === "dismissed" ? undefined : scope;
+					};
+					const unknown = [...again.map(({ finding }) => finding), ...fixed].find(
+						(one) => reachable(one) === undefined,
+					);
 					if (unknown !== undefined)
 						throw invalid("args", `autoretro: no known finding ${unknown}: \`findings\` lists them`);
-					for (const said of added)
+					const foreign = fixed.find((one) => reachable(one) === "elsewhere");
+					if (foreign !== undefined)
+						throw invalid(
+							"args",
+							`autoretro: ${foreign} is another project's: this digest can't tell it is fixed`,
+						);
+					for (const { everywhere, ...said } of added)
 						tx.put(findings, {
 							...said,
+							...(everywhere ? EVERYWHERE : { project, projectName, everywhere }),
+							placed: true,
 							finding: uuidv7() as FindingId, // made here, nowhere else
 							person,
 							reports: [...new Set(said.reports)],
@@ -400,7 +545,11 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 							updatedAt: now,
 						});
 					for (const given of again) {
-						const row = { person, ...merged(known.get(given.finding)!, given, now) };
+						const row = {
+							person,
+							placed: true,
+							...merged(rowOf(known.get(given.finding)!), given, project, now),
+						};
 						// Named twice, it joins both.
 						known.set(given.finding, row);
 						tx.put(findings, row);

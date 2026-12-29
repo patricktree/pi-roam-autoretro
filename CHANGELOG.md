@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0]
+
+### Added
+
+- The inbox is grouped by project. What holds for all of them stands first, under All projects; sessions outside a project are under No project.
+- A finding that a digest sees in a second project moves to All projects instead of being listed twice.
+
+### Changed
+
+- Each project has its own Digest, which takes that project's reports alone and runs in that project.
+- Reports and findings from before get their project from their sessions the first time you open the inbox. Those whose session is gone go under No project. This changes the stored data: older versions can't read it.
+
 ## [0.4.0]
 
 ### Changed
